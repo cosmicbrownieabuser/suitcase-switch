@@ -94,8 +94,12 @@ if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
         # The decomp's static libraries and aurora's reference each other in cycles (the game calls the
         # SDK layer, which calls back into the game). MSVC's and Apple's linkers search the libraries
         # until nothing changes; GNU ld and lld take each once, in order, unless grouped.
+        # The group starts before the objects: when the command is too long for the host (on Windows,
+        # cross-compiling for the Switch), Ninja moves the objects and the libraries together into a
+        # response file in <OBJECTS>' place and leaves <LINK_LIBRARIES> empty, which would leave the group
+        # empty too. Objects inside a group are linked as always.
         set(CMAKE_CXX_LINK_EXECUTABLE
-                "<CMAKE_CXX_COMPILER> <FLAGS> <CMAKE_CXX_LINK_FLAGS> <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group")
+                "<CMAKE_CXX_COMPILER> <FLAGS> <CMAKE_CXX_LINK_FLAGS> <LINK_FLAGS> -Wl,--start-group <OBJECTS> <LINK_LIBRARIES> -Wl,--end-group -o <TARGET>")
     endif ()
 elseif (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     add_compile_options(

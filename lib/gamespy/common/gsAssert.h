@@ -40,8 +40,16 @@ extern "C" {
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
+#if TARGET_PC
+// "extern inline" in a header makes every C file that includes it define the function, under C99's
+// rules, which GCC and Clang follow: GNU ld then rejects the link with multiple definitions. Each
+// file keeps its own copy instead (it does nothing).
+static inline void gsDebugAssert(const char* format, const char* szError,
+                          const char* szFile, int line) {}
+#else
 extern inline void gsDebugAssert(const char* format, const char* szError,
                           const char* szFile, int line) {}
+#endif
 #ifndef _DEBUG
 // On non-debug builds, release builds, ignore all of this.
 // be carefull never to have function calls within one of these macros, as they
