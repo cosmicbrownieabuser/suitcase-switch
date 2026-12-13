@@ -17,6 +17,32 @@
 #include <string.h>
 #include <wchar.h>
 
+#if TARGET_PC
+// The in-game name is UTF-16, which is what wchar_t is on the Wii (and on Windows). Elsewhere the
+// host's wchar_t is 32 bits, and its wcsncpy and wcslen would read the name two characters at a time.
+static void DWCi_Port_NameCopy(u16* dst, const u16* src, size_t n)
+{
+    size_t i = 0;
+    for (; i < n && src[i] != 0; i++)
+        dst[i] = src[i];
+    for (; i < n; i++)
+        dst[i] = 0;
+}
+
+static size_t DWCi_Port_NameLength(const u16* s)
+{
+    size_t n = 0;
+    while (s[n] != 0)
+        n++;
+    return n;
+}
+#define DWCi_NAME_NCPY(dst, src, n) DWCi_Port_NameCopy(dst, src, n)
+#define DWCi_NAME_LEN(s) DWCi_Port_NameLength(s)
+#else
+#define DWCi_NAME_NCPY(dst, src, n) wcsncpy(dst, src, n)
+#define DWCi_NAME_LEN(s) wcslen(s)
+#endif
+
 enum
 {
     DWCi_AUTH_STATE_NOT_STARTED = 0,
@@ -232,7 +258,7 @@ int DWCi_Auth_StartAuthentication(const u16* ingamesn, const char* gsbrcd,
         goto error;
     }
 
-    wcsncpy(s_auth_work->ingamesn, ingamesn, 26);
+    DWCi_NAME_NCPY(s_auth_work->ingamesn, ingamesn, 26);
     strncpy(s_auth_work->gsbrcd, gsbrcd, 12);
     s_auth_work->auth_kind = DWCi_AUTH_KIND_LOGIN;
     memset(&s_auth_result, 0, sizeof(s_auth_result));
@@ -830,7 +856,7 @@ static void DWCi_Auth_SendRequest(s32 action_kind, const u16* ingamesn,
             DWC_Printf(DWC_REPORTFLAG_AUTH, " userid = 0x%016llx\n", userid);
             NHTTPAddPostDataAscii(request, "ingamesn",
                 base64nize_with_len(
-                    (void*)ingamesn, &b64_ptr, wcslen(ingamesn) * sizeof(u16)));
+                    (void*)ingamesn, &b64_ptr, DWCi_NAME_LEN(ingamesn) * sizeof(u16)));
             break;
 
         case DWCi_AUTH_KIND_SVCLOC:
