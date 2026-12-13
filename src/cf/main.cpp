@@ -8,6 +8,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "cf/icon_png.h"
@@ -22,6 +23,9 @@
 #include "game/boot.hpp"
 #include "sdk/shutdown.h"
 #include <suitcase/wpad_host.hpp>
+#ifdef __SWITCH__
+#include "switch/disc_scan.hpp" // platforms/switch
+#endif
 #endif
 
 namespace {
@@ -52,7 +56,9 @@ struct WindowIcon {
     uint32_t height = 0;
 };
 
-// The embedded res/icon.png as tightly packed RGBA8, for AuroraConfig (SDL's PNG loader needs no SDL_Init)
+#ifndef __SWITCH__
+// The embedded res/icon.png as tightly packed RGBA8, for AuroraConfig (SDL's PNG loader needs no SDL_Init).
+// Not on Switch, which has no window icons: the NRO's icon is platforms/switch/icon.jpg
 WindowIcon LoadWindowIcon() {
     WindowIcon icon;
     SDL_Surface* png = SDL_LoadPNG_IO(SDL_IOFromConstMem(kIconPng, sizeof(kIconPng)), true);
@@ -73,6 +79,29 @@ WindowIcon LoadWindowIcon() {
     SDL_DestroySurface(rgba);
     return icon;
 }
+#endif
+
+#if CF_BUILD_GAME && defined(__SWITCH__)
+// The console has no command line: the disc image is the first one in the data folder
+// (sdmc:/switch/suitcase) with this version's game ID. Empty when there is none.
+std::string FindSwitchDiscImage() {
+    namespace disc = suitcase::sw::disc;
+    disc::ScanOptions options;
+    options.directories.emplace_back(suitcase::sw::kDataRoot);
+    const disc::ScanResult result = disc::scan(options);
+    for (const disc::Candidate& candidate : result.candidates) {
+        if (candidate.header.status == disc::HeaderStatus::Ok && candidate.header.game_id == CF_GAME_ID) {
+            return candidate.path;
+        }
+    }
+    for (const disc::Candidate& candidate : result.candidates) {
+        Log.warn("Not used: {} ({})", candidate.path,
+                 candidate.header.status == disc::HeaderStatus::Ok ? candidate.header.game_id
+                                                                     : disc::status_label(candidate.header.status));
+    }
+    return {};
+}
+#endif
 } // namespace
 
 namespace cf::sdk {
@@ -93,11 +122,34 @@ int main(int argc, char* argv[]) {
 #else
     borealis::log::init({.filePrefix = "suitcase"});
 #endif
+#if CF_BUILD_GAME && defined(__SWITCH__)
+    // Looked for before Aurora starts, so a missing disc can still be explained on the text screen
+    const std::string discImage = FindSwitchDiscImage();
+    if (discImage.empty()) {
+        Log.error("No disc image of {} in {}", CF_GAME_ID, suitcase::sw::kDataRoot);
+        borealis::log::shutdown();
+        suitcase::sw::show_message("Suitcase could not find its disc image.\n"
+                                   "\n"
+                                   "Put your own copy of the game (" CF_GAME_ID ", as .iso or .rvz)\n"
+                                   "in sdmc:/switch/suitcase/, with your Wii's keys.bin\n"
+                                   "next to it.");
+        return 0;
+    }
+#endif
     Log.info("suitcase {} (game ID {}, revision {})", CF_VERSION_NAME, CF_GAME_ID, CF_DISC_REVISION);
 
+#ifdef __SWITCH__
+    WindowIcon icon;
+#else
     WindowIcon icon = LoadWindowIcon();
+#endif
     const AuroraConfig config{
         .appName = "suitcase",
+#ifdef __SWITCH__
+        // SDL's Switch build would use the working directory, which depends on how it was started
+        .userPath = "sdmc:/switch/suitcase/",
+        .cachePath = "sdmc:/switch/suitcase/cache/",
+#endif
         // Centred: with no position SDL put the client area at the screen's corner, so the title bar
         // was above the top edge and the window could not be moved
         .windowPosX = SDL_WINDOWPOS_CENTERED,
@@ -127,13 +179,16 @@ int main(int argc, char* argv[]) {
     cf::sdk::ImportConsoleAuthData();
     cf::debug::SetUserPath(info.userPath);
 
+#ifndef __SWITCH__
     if (argc < 2) {
         Log.error("Usage: {} <disc image of {}>", argv[0], CF_GAME_ID);
         Shutdown(false);
         return 1;
     }
-    if (!aurora_dvd_open(argv[1])) {
-        Log.error("Could not open the disc image {}", argv[1]);
+    const std::string discImage = argv[1];
+#endif
+    if (!aurora_dvd_open(discImage.c_str())) {
+        Log.error("Could not open the disc image {}", discImage);
         Shutdown(false);
         return 1;
     }

@@ -41,26 +41,10 @@ namespace {
 // Shown on the text console when started from the Album: the player has no other way to find out
 // why nothing came up.
 void explain_title_takeover() {
-  consoleInit(nullptr);
-  std::puts("Suitcase has to be started as a title takeover.");
-  std::puts("");
-  std::puts("Hold R while starting any game you own, then pick");
-  std::puts("Suitcase from the homebrew menu.");
-  std::puts("");
-  std::puts("Press PLUS to quit.");
-  consoleUpdate(nullptr);
-
-  padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-  PadState pad;
-  padInitializeDefault(&pad);
-  while (appletMainLoop()) {
-    padUpdate(&pad);
-    if ((padGetButtonsDown(&pad) & HidNpadButton_Plus) != 0) {
-      break;
-    }
-    consoleUpdate(nullptr);
-  }
-  consoleExit(nullptr);
+  show_message("Suitcase has to be started as a title takeover.\n"
+               "\n"
+               "Hold R while starting any game you own, then pick\n"
+               "Suitcase from the homebrew menu.");
 }
 
 // mkdir cannot make a path in one go here, and failing for a folder that already exists is the
@@ -78,6 +62,26 @@ void ensure_data_root() {
 }
 
 } // namespace
+
+void show_message(const char* text) {
+  consoleInit(nullptr);
+  std::puts(text);
+  std::puts("");
+  std::puts("Press PLUS to quit.");
+  consoleUpdate(nullptr);
+
+  padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+  PadState pad;
+  padInitializeDefault(&pad);
+  while (appletMainLoop()) {
+    padUpdate(&pad);
+    if ((padGetButtonsDown(&pad) & HidNpadButton_Plus) != 0) {
+      break;
+    }
+    consoleUpdate(nullptr);
+  }
+  consoleExit(nullptr);
+}
 
 bool begin_session() {
   if (appletGetAppletType() != AppletType_Application) {

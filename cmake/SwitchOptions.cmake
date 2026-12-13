@@ -21,14 +21,22 @@ add_compile_definitions(
   SQLITE_OMIT_LOAD_EXTENSION=1
 )
 
-# borealis: only its log is used for now. Its other parts either have Switch
-# replacements in Alek's fork that have not been brought over yet, or are not
-# needed on the console.
-foreach(_feature IN ITEMS CLI HTTP WEBSOCKET NET SOCKET UPDATE CRASH DATA IO CONFIG
-                          FILE_SELECT DISC UI SENTRY DISCORD)
+# borealis: the game uses its log, config (settings in config.json), socket and
+# http. Its file layer, io, is replaced with a Horizon one (cmake/SwitchBorealis.cmake
+# under platforms/switch, added between Aurora and borealis), so borealis' own stays
+# off. Its socket code reports sockets as unavailable on Switch, and http has no
+# backend here, so the online features stay off for now. The rest is not needed on
+# the console.
+foreach(_feature IN ITEMS CLI WEBSOCKET NET UPDATE CRASH DATA IO FILE_SELECT DISC UI
+                          SENTRY DISCORD)
   set(BOREALIS_ENABLE_${_feature} OFF CACHE BOOL "" FORCE)
 endforeach()
 unset(_feature)
+foreach(_feature IN ITEMS CONFIG SOCKET HTTP)
+  set(BOREALIS_ENABLE_${_feature} ON CACHE BOOL "" FORCE)
+endforeach()
+unset(_feature)
+set(BOREALIS_HTTP_BACKEND "none" CACHE STRING "No HTTP backend on Switch yet" FORCE)
 
 # Aurora: nod (Rust) has no Switch build, so disc access goes through
 # platforms/switch/source/iso_nod_shim.cpp, which platforms/switch/CMakeLists.txt

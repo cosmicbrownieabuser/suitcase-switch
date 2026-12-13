@@ -16,4 +16,8 @@ inline constexpr const char* kLogDir = "sdmc:/switch/suitcase/logs";
 // to start it, has pressed Plus, and main should simply return.
 bool begin_session();
 
+// Shows `text` on the console's text screen and waits for Plus. Only before Aurora starts, which takes
+// the screen over: for problems the player has to fix before Suitcase can run at all.
+void show_message(const char* text);
+
 } // namespace suitcase::sw

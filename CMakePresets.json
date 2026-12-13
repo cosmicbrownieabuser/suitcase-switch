@@ -100,15 +100,15 @@
     { "name": "windows-clang-release", "inherits": ["release", "windows-clang"] },
     {
       "name": "switch-release",
-      "displayName": "Nintendo Switch, release (aurora shell)",
-      "description": "Nintendo Switch NRO through devkitA64 and libnx (platforms/switch); the aurora shell only, for bring-up",
+      "displayName": "Nintendo Switch, release",
+      "description": "Nintendo Switch NRO through devkitA64 and libnx (platforms/switch); add -DCF_BUILD_GAME=OFF for the aurora shell alone",
       "inherits": "release",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/platforms/switch/cmake/DevkitA64Libnx.cmake",
         "CF_VERSION": "RUUE01_00",
-        "CF_BUILD_GAME": false,
+        "CF_BUILD_GAME": true,
         "NAGA_VULKAN_ROOT": "C:/dev/mesa-sdk/opt/devkitpro/portlibs/switch",
         "CMAKE_EXPORT_COMPILE_COMMANDS": true
       }

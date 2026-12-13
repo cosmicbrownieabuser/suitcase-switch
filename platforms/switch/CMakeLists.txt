@@ -70,6 +70,7 @@ message(STATUS "suitcase: Vulkan driver = Mesa for Horizon (${NAGA_VULKAN_LIB})"
 
 # --- Runtime library ------------------------------------------------------------
 add_library(suitcase_switch_runtime STATIC
+  ${_sw_src}/switch_libc.cpp
   ${_sw_src}/switch_posix_shim.cpp
   ${_sw_src}/switch_startup.cpp
   ${_sw_src}/switch_vulkan.cpp
@@ -153,6 +154,8 @@ target_link_libraries(suitcase PRIVATE
   nx
   Naga::vulkan)
 target_link_options(suitcase PRIVATE "-Wl,--gc-sections")
+# rename that replaces an existing file, and 1 MiB thread stacks by default (source/switch_libc.cpp)
+target_link_options(suitcase PRIVATE "-Wl,--wrap=rename" "-Wl,--wrap=pthread_create")
 target_compile_definitions(suitcase PRIVATE CF_PLATFORM_SWITCH=1)
 
 # --- The NRO --------------------------------------------------------------------

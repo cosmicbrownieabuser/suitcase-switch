@@ -1,8 +1,8 @@
 # Nintendo Switch
 
 A homebrew build of Suitcase for the Nintendo Switch, as an NRO started from the homebrew menu.
-For now it is the aurora shell only (`CF_BUILD_GAME=OFF`): it opens the screen and clears it to
-green, which shows that devkitA64, libnx, Dawn's Horizon platform and the Vulkan driver work together.
+`-DCF_BUILD_GAME=OFF` builds the aurora shell alone, which clears the screen to green: a quick check
+that devkitA64, libnx, Dawn's Horizon platform and the Vulkan driver work together.
 
 ## Building
 
@@ -15,10 +15,11 @@ cmake --preset switch-release
 cmake --build --preset switch-release
 ```
 
-The result is `build/switch-release/suitcase.nro`. Copy it to `sdmc:/switch/suitcase/` and start it as a
-title takeover: hold R while starting any installed game, then pick Suitcase in the homebrew menu.
-Started from the Album it only shows how to start it properly. Its log goes to
-`sdmc:/switch/suitcase/logs/`.
+The result is `build/switch-release/suitcase.nro`. Copy it to `sdmc:/switch/suitcase/`, with your own
+disc image of the game (`.iso` or `.rvz`) and your Wii's `keys.bin`, and start it as a title takeover:
+hold R while starting any installed game, then pick Suitcase in the homebrew menu. Started from the
+Album, or without a disc image, it only says what is missing. Saves, settings and the log
+(`logs/`) go to the same folder.
 
 ## Where this comes from
 
@@ -30,8 +31,11 @@ fork, v1.1.6, CC0), cut down to what Suitcase needs:
   driver's libraries without a link group, because Suitcase already links everything in one.
 - `patches/`: Dawn and Tracy fixes for Horizon, unchanged.
 - `sdl/`: the fork's SDL3 video and joystick drivers for Horizon (zlib, like SDL).
-- `source/` and `include/`: the POSIX shim, Vulkan setup and disc reader (nod's C API over ISO, RVZ,
-  WIA and GCZ images, and Wii partitions), with Dusklight's paths changed to `sdmc:/switch/suitcase`.
+- `source/` and `include/`: the POSIX shim, Vulkan setup, borealis' file layer
+  (`borealis_io_switch.cpp`, plus `read_file()`, which Suitcase's newer borealis has) and the disc
+  reader (nod's C API over ISO, RVZ, WIA and GCZ images, and Wii partitions), with Dusklight's paths
+  changed to `sdmc:/switch/suitcase`. `switch_libc.cpp` is new: a `rename` that replaces files, as
+  saves need, 1 MiB thread stacks by default, and a `pipe` for the link.
   `switch_startup.cpp` is a much smaller version of the fork's, without the mod loader, self-update
   and exit audit.
 - `third_party/nod-c/nod.h`: nod's C header.
@@ -44,7 +48,9 @@ the 16 bytes as `wii_common_key.bin` or `wii_common_key.txt`. It is never part o
 
 ## Not yet done
 
-- The game itself: borealis' config, socket and http need their Switch versions first.
+- Online play: borealis reports sockets as unavailable on Switch, and its http has no backend here.
+  Alek's fork has a Horizon network layer (`borealis_net_platform_switch.cpp`, `switch_sockets.cpp`,
+  `switch_netdb.cpp`).
 - The SQLite shader and pipeline caches are off on the console, so shaders are compiled at every launch.
   Alek's fork has the SQLite VFS and libnx I/O shims they need.
 - Joy-Con motion and HD rumble (Alek's `device_switch.cpp`).

@@ -32,11 +32,6 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER "_cmake")
 
 option(CF_BUILD_GAME "Compile and link the decomp sources (OFF: only the aurora shell, for bring-up)" ON)
-if (CF_PLATFORM_SWITCH AND CF_BUILD_GAME)
-    message(FATAL_ERROR "The Switch build is the aurora shell only for now: configure it with "
-            "-DCF_BUILD_GAME=OFF (the switch-release preset does). The game needs borealis' config, "
-            "socket and http on the console first.")
-endif ()
 # The Linux release presets turn this on: prebuilt dependencies bring DWARF even without -g
 option(CF_STRIP_DEBUG_INFO "Link the executable without debug info, keeping its symbols (GNU-style linkers)" OFF)
 
@@ -54,6 +49,10 @@ set(AURORA_ENABLE_THP OFF CACHE BOOL "Enable THP decoder" FORCE)
 # The Wii's bus clock, so OS time runs at the Wii's 60.75 MHz: saves hold times in those ticks
 set(AURORA_OS_BUS_CLOCK 243000000 CACHE STRING "Wii bus clock" FORCE)
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
+if (CF_PLATFORM_SWITCH)
+    # borealis::io for Horizon, which borealis' config and http need (platforms/switch/cmake)
+    include(platforms/switch/cmake/SwitchBorealis.cmake)
+endif ()
 add_subdirectory(extern/borealis EXCLUDE_FROM_ALL)
 
 # A function that falls off the end without a value is UB that optimized builds turn into crashes
@@ -145,9 +144,6 @@ function(cf_add_pc_decomp_library name)
     target_link_libraries(${name} PRIVATE cf_cw_compat aurora::core aurora::gx borealis::log)
 endfunction()
 
-# The game's PC libraries need borealis' socket, http and config, which the Switch build does not
-# have yet (cmake/SwitchOptions.cmake), so there they are left out with the game itself
-if (NOT CF_PLATFORM_SWITCH)
 # Host input as the Wii Remotes: aurora's WPAD/KPAD, with suitcase's provider for channel 0
 # (src/cf/include/suitcase/wpad_host.hpp)
 file(GLOB CF_INPUT_SOURCES CONFIGURE_DEPENDS src/cf/input/*.cpp)
@@ -222,7 +218,6 @@ target_link_libraries(cf_config PUBLIC borealis::config PRIVATE cf_input)
 file(GLOB CF_DEBUG_SOURCES CONFIGURE_DEPENDS src/cf/debug/*.cpp)
 cf_add_pc_decomp_library(cf_debug ${CF_DEBUG_SOURCES})
 target_link_libraries(cf_debug PRIVATE cf_config cf_input nlohmann_json::nlohmann_json)
-endif () # NOT CF_PLATFORM_SWITCH
 
 configure_file(src/cf/version_config.h.in "${CMAKE_BINARY_DIR}/generated/cf/version_config.h" @ONLY)
 
