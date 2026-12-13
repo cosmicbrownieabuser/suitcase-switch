@@ -24,6 +24,8 @@ std::atomic<u32> sRetraceCount{0};
 VIRetraceCallback sPreRetraceCallback;
 // The host main thread (static initialization runs on it): the game frame and aurora's event loop
 const std::thread::id sMainThread = std::this_thread::get_id();
+// The main thread's time asleep in VIWaitForRetrace, for the frame timing log (TakeRetraceWaitNs)
+std::atomic<uint64_t> sRetraceWaitNs{0};
 GXTexRegionCallback sTexRegionCallback;
 OSThread* sCurrentGXThread;
 
@@ -128,6 +130,9 @@ void VIWaitForRetrace(void) {
         sNext = now + period;
     } else if (now < sNext) {
         std::this_thread::sleep_until(sNext);
+        sRetraceWaitNs.fetch_add(
+            static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - now).count()),
+            std::memory_order_relaxed);
         sNext += period;
     } else {
         // Missed retraces are gone, as on the console: start counting again from now instead of
@@ -211,3 +216,10 @@ BOOL DVDCheckDiskAsync(DVDCommandBlock* block, DVDCommandCallback callback) {
 }
 
 } // extern "C"
+
+namespace cf::sdk {
+// The main thread's time asleep in VIWaitForRetrace since the last call: time to spare in the frame
+uint64_t TakeRetraceWaitNs() {
+    return sRetraceWaitNs.exchange(0, std::memory_order_relaxed);
+}
+} // namespace cf::sdk

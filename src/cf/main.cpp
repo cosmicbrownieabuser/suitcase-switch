@@ -24,6 +24,9 @@
 #include "sdk/shutdown.h"
 #include <suitcase/wpad_host.hpp>
 #ifdef __SWITCH__
+#include <aurora/perf.h>
+#include <algorithm>
+#include <chrono>
 #include "switch/disc_scan.hpp" // platforms/switch
 #endif
 #endif
@@ -107,7 +110,58 @@ std::string FindSwitchDiscImage() {
 namespace cf::sdk {
 void SetNandRoot(const char* userPath); // src/cf/sdk/nand_fs.cpp
 void ImportConsoleAuthData();             // src/cf/sdk/dwc_port.cpp
+uint64_t TakeRetraceWaitNs();             // src/cf/sdk/rvl_misc.cpp
 }
+
+#if CF_BUILD_GAME && defined(__SWITCH__)
+namespace {
+// Where the frames' time goes on the console, one log line every 5 seconds. The main thread's time is
+// split into its own work and its waits; the GX and render threads run beside it on their own cores.
+// Waiting for GX means the GX thread is the bottleneck; waiting for a frame slot, the render thread or
+// the GPU; waiting for the retrace, nothing (time to spare); a main thread that is mostly working is
+// the game's own code.
+class FrameTiming {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    void add(bool tick, Clock::duration mainTime) {
+        m_mainTime += mainTime;
+        ++m_frames;
+        m_ticks += tick ? 1 : 0;
+        const auto now = Clock::now();
+        if (now - m_windowStart < std::chrono::seconds(5)) {
+            return;
+        }
+        AuroraPerfCounters counters{};
+        aurora_perf_take(&counters);
+        const double retraceNs = static_cast<double>(cf::sdk::TakeRetraceWaitNs());
+        const double seconds = std::chrono::duration<double>(now - m_windowStart).count();
+        const double frames = static_cast<double>(m_frames);
+        const auto perFrame = [&](double ns) { return ns / 1e6 / frames; };
+        const double mainMs = std::chrono::duration<double, std::milli>(m_mainTime).count() / frames;
+        const double gxWait = perFrame(static_cast<double>(counters.gxWaitNs));
+        const double slotWait = perFrame(static_cast<double>(counters.frameWaitNs));
+        const double retraceWait = perFrame(retraceNs);
+        Log.info("timing over {:.0f} s: {:.1f} fps, {:.1f} ticks/s | ms per frame: main thread {:.1f} (working {:.1f}, "
+                 "waiting for GX {:.1f}, for a frame slot {:.1f}, for the retrace {:.1f}) | GX thread busy {:.1f} | "
+                 "render thread busy {:.1f}",
+                 seconds, frames / seconds, m_ticks / seconds, mainMs,
+                 std::max(0.0, mainMs - gxWait - slotWait - retraceWait), gxWait, slotWait, retraceWait,
+                 perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)));
+        m_windowStart = now;
+        m_mainTime = {};
+        m_frames = 0;
+        m_ticks = 0;
+    }
+
+private:
+    Clock::time_point m_windowStart = Clock::now();
+    Clock::duration m_mainTime{};
+    uint32_t m_frames = 0;
+    uint32_t m_ticks = 0;
+};
+} // namespace
+#endif
 
 // Usage: suitcase-<version> <disc image>
 int main(int argc, char* argv[]) {
@@ -203,7 +257,13 @@ int main(int argc, char* argv[]) {
 
     bool exiting = false;
     bool paused = false;
+#if CF_BUILD_GAME && defined(__SWITCH__)
+    FrameTiming timing;
+#endif
     while (!exiting) {
+#if CF_BUILD_GAME && defined(__SWITCH__)
+        const auto frameStart = FrameTiming::Clock::now();
+#endif
 #if CF_BUILD_GAME
         // A tick, or (above 60 FPS) a frame drawing the last tick again (cf/frame.h)
         const cf::frame::Step step = paused ? cf::frame::Step::Tick : cf::frame::NextStep(cf::CanPresentGameFrame());
@@ -250,6 +310,9 @@ int main(int argc, char* argv[]) {
         GXSetCopyClear(GXColor{0x20, 0x40, 0x20, 0xFF}, GX_MAX_Z24);
 #endif
         aurora_end_frame();
+#if CF_BUILD_GAME && defined(__SWITCH__)
+        timing.add(step == cf::frame::Step::Tick, FrameTiming::Clock::now() - frameStart);
+#endif
     }
 
     Shutdown(true);
