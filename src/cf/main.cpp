@@ -117,8 +117,11 @@ int main(int argc, char* argv[]) {
     if (!suitcase::sw::begin_session()) {
         return 0;
     }
-    // Nothing reads stdout on the console, so the log goes to the SD card
-    borealis::log::init({.fileDirectory = suitcase::sw::kLogDir, .filePrefix = "suitcase"});
+    // Nothing reads stdout on the console, so the log goes to the SD card, each line as it is written:
+    // a crash ends the program before borealis flushes, which would lose the lines that explain it
+    borealis::log::init({.flushOn = borealis::LogLevel::Trace,
+                         .fileDirectory = suitcase::sw::kLogDir,
+                         .filePrefix = "suitcase"});
 #else
     borealis::log::init({.filePrefix = "suitcase"});
 #endif
