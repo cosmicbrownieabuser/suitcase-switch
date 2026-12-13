@@ -19,7 +19,9 @@ The result is `build/switch-release/suitcase.nro`. Copy it to `sdmc:/switch/suit
 disc image of the game (`.iso` or `.rvz`) and your Wii's `keys.bin`, and start it as a title takeover:
 hold R while starting any installed game, then pick Suitcase in the homebrew menu. Started from the
 Album, or without a disc image, it only says what is missing. Saves, settings and the log
-(`logs/`) go to the same folder.
+(`logs/`) go to the same folder, and the shader caches to `cache/`: from the second launch on, the
+shaders the game has used before are compiled in the background while it starts. Deleting `cache/`
+only means they are compiled again.
 
 ## Measuring speed
 
@@ -64,6 +66,4 @@ the 16 bytes as `wii_common_key.bin` or `wii_common_key.txt`. It is never part o
 - Online play: borealis reports sockets as unavailable on Switch, and its http has no backend here.
   Alek's fork has a Horizon network layer (`borealis_net_platform_switch.cpp`, `switch_sockets.cpp`,
   `switch_netdb.cpp`).
-- The SQLite shader and pipeline caches are off on the console, so shaders are compiled at every launch.
-  Alek's fork has the SQLite VFS and libnx I/O shims they need.
 - Joy-Con motion and HD rumble (Alek's `device_switch.cpp`).
