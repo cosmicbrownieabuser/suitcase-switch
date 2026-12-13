@@ -72,6 +72,7 @@ message(STATUS "suitcase: Vulkan driver = Mesa for Horizon (${NAGA_VULKAN_LIB})"
 add_library(suitcase_switch_runtime STATIC
   ${_sw_src}/switch_libc.cpp
   ${_sw_src}/switch_posix_shim.cpp
+  ${_sw_src}/switch_profiler.cpp
   ${_sw_src}/switch_startup.cpp
   ${_sw_src}/switch_vulkan.cpp
 )
@@ -171,9 +172,11 @@ nx_create_nro(suitcase
   ICON "${CMAKE_CURRENT_LIST_DIR}/icon.jpg")
 
 # --- Optimisation ---------------------------------------------------------------
+# With frame records, so the sampling profiler (source/switch_profiler.cpp) can follow calls through
+# Aurora's GX functions too.
 foreach(_t IN ITEMS suitcase aurora_core aurora_dvd aurora_gd aurora_gx aurora_main aurora_mtx
-                    aurora_os aurora_pad aurora_si aurora_vi)
+                    aurora_os aurora_pad aurora_si aurora_vi aurora_wpad aurora_card)
   if(TARGET ${_t})
-    target_compile_options(${_t} PRIVATE -O3)
+    target_compile_options(${_t} PRIVATE -O3 -fno-omit-frame-pointer)
   endif()
 endforeach()

@@ -21,6 +21,18 @@ hold R while starting any installed game, then pick Suitcase in the homebrew men
 Album, or without a disc image, it only says what is missing. Saves, settings and the log
 (`logs/`) go to the same folder.
 
+## Measuring speed
+
+Every 5 seconds the log gets a numbered `timing #n` line: frames per second, and where the main
+thread's time went (the game's own work, how much of it was on a CPU core, and its waits for the GX
+thread, the render thread and the retrace). For now the game also samples the main thread about 250
+times a second into `logs/profile-<date>-<time>.txt`, with a line at the end of each timing window
+(`source/switch_profiler.cpp`, from Alek's fork). To read it, with the ELF from the same build:
+
+```
+python platforms/switch/tools/profile_report.py <profile> --elf build/switch-release/Suitcase-RUUE01_00.elf --windows 20-40
+```
+
 ## Where this comes from
 
 Almost everything here is from Alek's Ultimate NX Edition of Dusklight (Alexgg1014's Twilight Princess
@@ -37,7 +49,8 @@ fork, v1.1.6, CC0), cut down to what Suitcase needs:
   changed to `sdmc:/switch/suitcase`. `switch_libc.cpp` is new: a `rename` that replaces files, as
   saves need, 1 MiB thread stacks by default, and a `pipe` for the link.
   `switch_startup.cpp` is a much smaller version of the fork's, without the mod loader, self-update
-  and exit audit.
+  and exit audit. `switch_profiler.cpp` is the fork's sampler, following the whole chain of calls.
+- `tools/profile_report.py`: the fork's report for the sampler's files.
 - `third_party/nod-c/nod.h`: nod's C header.
 - `icon.jpg`: drawn for this port.
 

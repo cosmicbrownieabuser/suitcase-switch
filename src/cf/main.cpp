@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <chrono>
 #include "switch/disc_scan.hpp" // platforms/switch
+#include "switch/profiler.hpp"  // platforms/switch
 #endif
 #endif
 
@@ -115,11 +116,13 @@ uint64_t TakeRetraceWaitNs();             // src/cf/sdk/rvl_misc.cpp
 
 #if CF_BUILD_GAME && defined(__SWITCH__)
 namespace {
-// Where the frames' time goes on the console, one log line every 5 seconds. The main thread's time is
-// split into its own work and its waits; the GX and render threads run beside it on their own cores.
+// Where the frames' time goes on the console, one numbered log line every 5 seconds. The main thread's time
+// is split into its own work and its waits; the GX and render threads run beside it on their own cores.
 // Waiting for GX means the GX thread is the bottleneck; waiting for a frame slot, the render thread or
 // the GPU; waiting for the retrace, nothing (time to spare); a main thread that is mostly working is
-// the game's own code.
+// the game's own code. Of the working time, the part on a CPU core is computing; the rest is waiting for a
+// lock or for a core that other threads have. The profile (platforms/switch/source/switch_profiler.cpp)
+// marks the end of each window with the same number.
 class FrameTiming {
 public:
     using Clock = std::chrono::steady_clock;
@@ -135,6 +138,7 @@ public:
         AuroraPerfCounters counters{};
         aurora_perf_take(&counters);
         const double retraceNs = static_cast<double>(cf::sdk::TakeRetraceWaitNs());
+        const uint64_t cpuNs = suitcase::sw::thread_cpu_ns();
         const double seconds = std::chrono::duration<double>(now - m_windowStart).count();
         const double frames = static_cast<double>(m_frames);
         const auto perFrame = [&](double ns) { return ns / 1e6 / frames; };
@@ -142,16 +146,21 @@ public:
         const double gxWait = perFrame(static_cast<double>(counters.gxWaitNs));
         const double slotWait = perFrame(static_cast<double>(counters.frameWaitNs));
         const double retraceWait = perFrame(retraceNs);
-        Log.info("timing over {:.0f} s: {:.1f} fps, {:.1f} ticks/s | ms per frame: main thread {:.1f} (working {:.1f}, "
-                 "waiting for GX {:.1f}, for a frame slot {:.1f}, for the retrace {:.1f}) | GX thread busy {:.1f} | "
-                 "render thread busy {:.1f}",
-                 seconds, frames / seconds, m_ticks / seconds, mainMs,
-                 std::max(0.0, mainMs - gxWait - slotWait - retraceWait), gxWait, slotWait, retraceWait,
+        // The whole window's CPU time over its frames: the loop's own bits between frames are in it too
+        const double cpuMs = perFrame(static_cast<double>(cpuNs - m_cpuNs));
+        ++m_window;
+        Log.info("timing #{} over {:.0f} s: {:.1f} fps, {:.1f} ticks/s | ms per frame: main thread {:.1f} (working "
+                 "{:.1f}, on a CPU core {:.1f}; waiting for GX {:.1f}, for a frame slot {:.1f}, for the retrace "
+                 "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f}",
+                 m_window, seconds, frames / seconds, m_ticks / seconds, mainMs,
+                 std::max(0.0, mainMs - gxWait - slotWait - retraceWait), cpuMs, gxWait, slotWait, retraceWait,
                  perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)));
+        suitcase::sw::mark_sampler_window(m_window);
         m_windowStart = now;
         m_mainTime = {};
         m_frames = 0;
         m_ticks = 0;
+        m_cpuNs = cpuNs;
     }
 
 private:
@@ -159,6 +168,8 @@ private:
     Clock::duration m_mainTime{};
     uint32_t m_frames = 0;
     uint32_t m_ticks = 0;
+    uint32_t m_window = 0;
+    uint64_t m_cpuNs = suitcase::sw::thread_cpu_ns();
 };
 } // namespace
 #endif
@@ -258,6 +269,14 @@ int main(int argc, char* argv[]) {
     bool exiting = false;
     bool paused = false;
 #if CF_BUILD_GAME && defined(__SWITCH__)
+    // While the port is being made faster: where the main thread's time goes, function by function
+    std::string profileWhy;
+    const std::string profilePath = suitcase::sw::start_sampler(&profileWhy);
+    if (!profilePath.empty()) {
+        Log.info("profiling the main thread into {}", profilePath);
+    } else {
+        Log.warn("not profiling: {}", profileWhy);
+    }
     FrameTiming timing;
 #endif
     while (!exiting) {
@@ -315,6 +334,9 @@ int main(int argc, char* argv[]) {
 #endif
     }
 
+#if CF_BUILD_GAME && defined(__SWITCH__)
+    suitcase::sw::stop_sampler();
+#endif
     Shutdown(true);
     return 0;
 }

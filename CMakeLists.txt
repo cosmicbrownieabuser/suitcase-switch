@@ -127,6 +127,13 @@ if (_arch MATCHES "^(arm|aarch64)" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQ
     add_compile_options(-fsigned-char)
 endif ()
 
+# Switch: a frame record in every function that calls another, so the sampling profiler
+# (platforms/switch/source/switch_profiler.cpp) can follow the main thread's calls up to main. GCC leaves
+# them out from -O1 on. This directory's targets; Aurora's get it in platforms/switch/CMakeLists.txt.
+if (CF_PLATFORM_SWITCH)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>)
+endif ()
+
 # Host implementations of the CodeWarrior / PowerPC intrinsics (include/lib/cw_compat.h)
 add_library(cf_cw_compat STATIC src/cf/cw_compat.c src/cf/extras.c)
 target_include_directories(cf_cw_compat PUBLIC include/lib PRIVATE src/cf/include)

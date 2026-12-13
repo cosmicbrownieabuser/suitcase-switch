@@ -49,12 +49,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/SwitchDeps.cmake)
 
 add_compile_definitions(VK_USE_PLATFORM_VI_NN)
 
-# Optimisation flags the Switch targets add to what the build type gives them.
+# Optimisation flags the Switch targets add to what the build type gives them. Frame records stay, so the
+# sampling profiler (platforms/switch/source/switch_profiler.cpp) can follow the calls.
 set(CF_SWITCH_OPT_FLAGS
   -O3
   -ffunction-sections
   -fdata-sections
-  -fomit-frame-pointer
+  -fno-omit-frame-pointer
   -fno-math-errno
   -fno-trapping-math
 )
