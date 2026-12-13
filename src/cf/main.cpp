@@ -5,9 +5,6 @@
 #include <borealis/aurora_log.h>
 #include <borealis/log.hpp>
 #include <dolphin/gx.h>
-#include <cf/config.h>
-#include <cf/frame.h>
-#include <cf/debug.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -15,7 +12,13 @@
 
 #include "cf/icon_png.h"
 #include "cf/version_config.h"
+#ifdef __SWITCH__
+#include "switch/startup.hpp" // platforms/switch
+#endif
 #if CF_BUILD_GAME
+#include <cf/config.h>
+#include <cf/frame.h>
+#include <cf/debug.h>
 #include "game/boot.hpp"
 #include "sdk/shutdown.h"
 #include <suitcase/wpad_host.hpp>
@@ -79,7 +82,17 @@ void ImportConsoleAuthData();             // src/cf/sdk/dwc_port.cpp
 
 // Usage: suitcase-<version> <disc image>
 int main(int argc, char* argv[]) {
+#ifdef __SWITCH__
+    // Started from the Album there is too little memory to run: the player has been told how to
+    // start it instead
+    if (!suitcase::sw::begin_session()) {
+        return 0;
+    }
+    // Nothing reads stdout on the console, so the log goes to the SD card
+    borealis::log::init({.fileDirectory = suitcase::sw::kLogDir, .filePrefix = "suitcase"});
+#else
     borealis::log::init({.filePrefix = "suitcase"});
+#endif
     Log.info("suitcase {} (game ID {}, revision {})", CF_VERSION_NAME, CF_GAME_ID, CF_DISC_REVISION);
 
     WindowIcon icon = LoadWindowIcon();

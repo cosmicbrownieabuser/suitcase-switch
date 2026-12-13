@@ -97,7 +97,22 @@
     },
     { "name": "windows-clang-debug", "inherits": ["debug", "windows-clang"] },
     { "name": "windows-clang-relwithdebinfo", "inherits": ["relwithdebinfo", "windows-clang"] },
-    { "name": "windows-clang-release", "inherits": ["release", "windows-clang"] }
+    { "name": "windows-clang-release", "inherits": ["release", "windows-clang"] },
+    {
+      "name": "switch-release",
+      "displayName": "Nintendo Switch, release (aurora shell)",
+      "description": "Nintendo Switch NRO through devkitA64 and libnx (platforms/switch); the aurora shell only, for bring-up",
+      "inherits": "release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/platforms/switch/cmake/DevkitA64Libnx.cmake",
+        "CF_VERSION": "RUUE01_00",
+        "CF_BUILD_GAME": false,
+        "NAGA_VULKAN_ROOT": "C:/dev/mesa-sdk/opt/devkitpro/portlibs/switch",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true
+      }
+    }
   ],
   "buildPresets": [
     { "name": "linux-default-debug", "configurePreset": "linux-default-debug" },
@@ -114,6 +129,7 @@
     { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
     { "name": "windows-clang-debug", "configurePreset": "windows-clang-debug" },
     { "name": "windows-clang-relwithdebinfo", "configurePreset": "windows-clang-relwithdebinfo" },
-    { "name": "windows-clang-release", "configurePreset": "windows-clang-release" }
+    { "name": "windows-clang-release", "configurePreset": "windows-clang-release" },
+    { "name": "switch-release", "configurePreset": "switch-release", "targets": ["suitcase", "suitcase_nro"] }
   ]
 }

@@ -38,3 +38,15 @@ compile_commands.json
 
 # Release packages (build.py --for-release)
 dist/
+
+# Disc images, console keys and Switch builds never go in the repository
+*.iso
+*.gcm
+*.rvz
+*.wia
+*.gcz
+*.wbfs
+*.nro
+*.nacp
+keys.bin
+wii_common_key.*
