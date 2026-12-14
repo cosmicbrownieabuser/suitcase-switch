@@ -11,7 +11,7 @@ This repository is also NOT affiliated with Cuyler36, Aurora, borealis, Alexgg10
 The README will be updated with build instructions soon.
 
 ## Credits
-Cuyler36 (suitcase, cf-decomp, Cuyler's versions of aurora + borealis):
+Cuyler36 & ACreTeam (suitcase, cf-decomp, Cuyler's versions of aurora + borealis):
 [https://github.com/Cuyler36/suitcase](url) 
 [https://github.com/ACreTeam/cf-decomp](url)
 [https://github.com/Cuyler36/aurora](url)
