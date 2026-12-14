@@ -1,6 +1,9 @@
 // The boot scene's static part. .text 80107F00..8010A120. See
 // include/game/game/d_s_boot_static.hpp.
 #include <game/game/d_s_boot_static.hpp>
+#if TARGET_PC
+#include <borealis/log_c.h>
+#endif
 #include <lib/egg/core/eggColorFader.h>
 #include <lib/egg/core/eggHeap.h>
 #include <revolution/sc.h>
@@ -780,6 +783,16 @@ void dScBootStatic_c::LoadSaveState_c::stepLoad_c::processLoadedSave() {
         sLoadErrorMessage = 0x12;
         break;
     }
+#if TARGET_PC
+    // The game only shows its message: say which way the load went (cf::nand logs a failing file's path)
+    if (dNand::getResult() != dNand::RESULT_NOEXISTS) {
+        const bool loaded = dNand::getResult() == dNand::RESULT_OK;
+        borealis_log_printf(loaded && !mpOwner->mLoadFailed ? BOREALIS_LOG_INFO : BOREALIS_LOG_ERROR, "cf::save",
+                            "loading the save: NAND result %d%s, message %d", static_cast<int>(dNand::getResult()),
+                            loaded ? (mpOwner->mLoadFailed ? " but its checksums failed" : ", checksums good") : "",
+                            static_cast<int>(sLoadErrorMessage));
+    }
+#endif
     nextStep();
 }
 

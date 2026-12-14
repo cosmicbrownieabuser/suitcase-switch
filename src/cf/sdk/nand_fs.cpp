@@ -19,6 +19,7 @@
 #include "cf/version_config.h"
 #include "nand_async.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -103,12 +104,39 @@ void CopyPath(char (&dst)[NAND_MAX_PATH], const char* src) {
     dst[NAND_MAX_PATH - 1] = '\0';
 }
 
+// Failures the game only reports as a NAND error ("Could not access Wii system memory") are logged with the
+// path, so the log says which file and why. A missing file is the normal answer to a check, and is not.
+void LogFailure(const char* what, const char* nandPath, const fs::path& host, const std::string& reason) {
+    borealis_log_printf(BOREALIS_LOG_ERROR, "cf::nand", "%s %s (%s): %s", what, nandPath, host.u8string().c_str(),
+                        reason.c_str());
+}
+
+std::string Describe(const fs::path& host) {
+    std::error_code ec;
+    const fs::file_status status = fs::status(host, ec);
+    if (ec) {
+        return "cannot be looked at: " + ec.message();
+    }
+    switch (status.type()) {
+    case fs::file_type::directory:
+        return "it is a folder, not a file";
+    case fs::file_type::not_found:
+        return "not found";
+    default:
+        return "it is not a plain file";
+    }
+}
+
 s32 Open(const char* path, NANDFileInfo* info, u8 accType, bool safe) {
     std::lock_guard lock(sMutex);
     fs::path host = HostPath(path);
     std::error_code ec;
     if (!fs::is_regular_file(host, ec)) {
-        return fs::exists(host, ec) ? NAND_RESULT_INVALID : NAND_RESULT_NOEXISTS;
+        if (fs::exists(host, ec)) {
+            LogFailure("opening", path, host, Describe(host));
+            return NAND_RESULT_INVALID;
+        }
+        return NAND_RESULT_NOEXISTS;
     }
     OpenFile file;
     fs::path openPath = host;
@@ -117,12 +145,15 @@ s32 Open(const char* path, NANDFileInfo* info, u8 accType, bool safe) {
         file.tmpPath = host;
         file.tmpPath += ".safetmp";
         if (!fs::copy_file(host, file.tmpPath, fs::copy_options::overwrite_existing, ec)) {
+            LogFailure("copying for a safe write", path, host, ec.message());
             return NAND_RESULT_FATAL_ERROR;
         }
         openPath = file.tmpPath;
     }
     file.file = OpenHost(openPath, (accType & NAND_ACCESS_WRITE) ? "r+b" : "rb");
     if (file.file == nullptr) {
+        LogFailure((accType & NAND_ACCESS_WRITE) ? "opening for writing" : "opening for reading", path, openPath,
+                   std::strerror(errno));
         return NAND_RESULT_FATAL_ERROR;
     }
     std::memset(info, 0, sizeof(*info));
@@ -169,7 +200,20 @@ s32 Read(NANDFileInfo* info, void* buffer, u32 length) {
     if (!(info->accType & NAND_ACCESS_READ)) {
         return NAND_RESULT_ACCESS;
     }
-    return static_cast<s32>(std::fread(buffer, 1, length, file->file));
+    const long at = std::ftell(file->file);
+    const size_t got = std::fread(buffer, 1, length, file->file);
+    if (got < length) {
+        // The game reads whole blocks: anything short is a file of the wrong size (or a read that failed)
+        const int error = std::ferror(file->file) ? errno : 0;
+        std::error_code ec;
+        const fs::path host = HostPath(info->origPath);
+        const auto size = fs::file_size(host, ec);
+        borealis_log_printf(BOREALIS_LOG_ERROR, "cf::nand", "reading %s: %u of %u bytes at offset %ld (the file is %lld bytes)%s%s",
+                            info->origPath, static_cast<unsigned>(got), static_cast<unsigned>(length), at,
+                            ec ? -1LL : static_cast<long long>(size), error ? ": " : "", error ? std::strerror(error) : "");
+        std::clearerr(file->file);
+    }
+    return static_cast<s32>(got);
 }
 
 s32 Write(NANDFileInfo* info, const void* buffer, u32 length) {
@@ -182,7 +226,11 @@ s32 Write(NANDFileInfo* info, const void* buffer, u32 length) {
         return NAND_RESULT_ACCESS;
     }
     s32 written = static_cast<s32>(std::fwrite(buffer, 1, length, file->file));
-    std::fflush(file->file);
+    if (std::fflush(file->file) != 0 || written != static_cast<s32>(length)) {
+        borealis_log_printf(BOREALIS_LOG_ERROR, "cf::nand", "writing %s: %d of %u bytes: %s", info->origPath, written,
+                            static_cast<unsigned>(length), std::strerror(errno));
+        std::clearerr(file->file);
+    }
     return written;
 }
 
@@ -195,6 +243,8 @@ s32 Seek(NANDFileInfo* info, s32 offset, s32 whence) {
     }
     int origin = whence == NAND_SEEK_CUR ? SEEK_CUR : whence == NAND_SEEK_END ? SEEK_END : SEEK_SET;
     if (std::fseek(file->file, offset, origin) != 0) {
+        borealis_log_printf(BOREALIS_LOG_ERROR, "cf::nand", "seeking %s to %d: %s", info->origPath,
+                            static_cast<int>(offset), std::strerror(errno));
         return NAND_RESULT_INVALID;
     }
     return static_cast<s32>(std::ftell(file->file));
@@ -224,10 +274,15 @@ s32 Create(const char* path, bool dir) {
         return NAND_RESULT_NOEXISTS;
     }
     if (dir) {
-        return fs::create_directory(host, ec) ? NAND_RESULT_OK : NAND_RESULT_FATAL_ERROR;
+        if (!fs::create_directory(host, ec)) {
+            LogFailure("creating the folder", path, host, ec ? ec.message() : "refused");
+            return NAND_RESULT_FATAL_ERROR;
+        }
+        return NAND_RESULT_OK;
     }
     std::FILE* file = OpenHost(host, "wb");
     if (file == nullptr) {
+        LogFailure("creating", path, host, std::strerror(errno));
         return NAND_RESULT_FATAL_ERROR;
     }
     std::fclose(file);
@@ -242,7 +297,11 @@ s32 Delete(const char* path) {
         return NAND_RESULT_NOEXISTS;
     }
     fs::remove_all(host, ec);
-    return ec ? NAND_RESULT_FATAL_ERROR : NAND_RESULT_OK;
+    if (ec) {
+        LogFailure("deleting", path, host, ec.message());
+        return NAND_RESULT_FATAL_ERROR;
+    }
+    return NAND_RESULT_OK;
 }
 
 void StoreBE16(u16* dst, u16 value) {
