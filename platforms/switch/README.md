@@ -21,7 +21,9 @@ hold R while starting any installed game, then pick Suitcase in the homebrew men
 Album, or without a disc image, it only says what is missing. Saves, settings and the log
 (`logs/`) go to the same folder, and the shader caches to `cache/`. At startup, before the game, a
 "Preparing shaders" screen makes every pipeline the game has used before, so that nothing pops in
-during play; + starts the game at once and leaves the rest to the background. A list of pipelines
+during play; + starts the game at once and leaves the rest to the background. When a new scene
+needs shaders that were never made, its fade-in waits behind the black screen until they are, and
+after 2 s the game shows its own waiting icon, as the Wii did while it loaded. A list of pipelines
 recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, for instance a PC's
 `pipeline_cache.db` (from `%APPDATA%\suitcase` on Windows, with the game closed): the recipes are the
 same on every platform. Deleting `cache/` only means the shaders are compiled again.

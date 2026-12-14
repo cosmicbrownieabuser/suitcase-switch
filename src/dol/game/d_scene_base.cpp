@@ -14,6 +14,9 @@
 #include <game/game/d_snd_util.hpp>
 #include <game/mLib/m_fader.hpp>
 #include <game/mLib/m_perf.hpp>
+#if TARGET_PC
+#include <cf/shader_wait.h>
+#endif
 
 ProfileName dScene_c::m_nextScene = SCENE_PROF_NONE;
 bool dScene_c::m_sceneCreated = true;
@@ -116,6 +119,13 @@ int dScene_c::preExecute() {
     }
 
     if (mFader_c::isStatus(mFaderBase_c::OPAQUE)) {
+#if TARGET_PC
+        // PC: the new scene runs and draws behind the black screen until its shaders are made
+        // (src/cf/game/shader_wait.cpp)
+        if (cf::shaders::HoldFadeIn()) {
+            return SUCCEEDED;
+        }
+#endif
         dFader::setFader(m_fadeInType);
         mFader_c::mFader->setFrame(m_fadeInFrame);
         mFader_c::mFader->fadeIn();
