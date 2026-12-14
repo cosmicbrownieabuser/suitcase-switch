@@ -407,5 +407,14 @@ bool SelfTest(const char* path) {
     return diff == 0;
 }
 
+void LogLoad(int nandResult, bool read, bool checksumsFailed, int message) {
+    const bool good = read && !checksumsFailed;
+    borealis_log_printf(good ? BOREALIS_LOG_INFO : BOREALIS_LOG_ERROR, "cf::save",
+                        "loading the save: NAND result %d%s, message %d", nandResult,
+                        read ? (checksumsFailed ? " (read), but its checksums failed" : " (read), checksums good")
+                             : " (not read)",
+                        message);
+}
+
 } // namespace save
 } // namespace cf

@@ -29,5 +29,11 @@ void Decode(u32 fileOffset, const void* file, void* native, u32 size);
 // checksums that do not match and the bytes that differ). Run with CF_SAVE_SELFTEST=<file>.
 bool SelfTest(const char* path);
 
+// How loading the save went at boot (dScBootStatic_c's stepLoad_c), for the log: the game only shows its
+// message. nandResult is dNand's result (dNand::RESULT_e), read whether that was RESULT_OK, checksumsFailed
+// whether the save read was rejected, message the load error message chosen. cf::nand logs a failing file's
+// path.
+void LogLoad(int nandResult, bool read, bool checksumsFailed, int message);
+
 } // namespace save
 } // namespace cf
