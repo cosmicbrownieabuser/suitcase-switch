@@ -169,6 +169,16 @@ void install() {
 
   const auto& c = aurora::wpad::controls();
   const auto& cl = c.cl;
+#if defined(__SWITCH__)
+  // On a Switch the face buttons go by their labels, which sit where the Classic Controller's do: A east,
+  // B south, X north, Y west
+  pad::set_default_controller_bindings({
+      button(cl.a, SDL_GAMEPAD_BUTTON_EAST),
+      button(cl.b, SDL_GAMEPAD_BUTTON_SOUTH),
+      button(cl.x, SDL_GAMEPAD_BUTTON_NORTH),
+      button(cl.y, SDL_GAMEPAD_BUTTON_WEST),
+  });
+#else
   // Standard pads by the Xbox labels, as before (aurora's defaults go by Nintendo's: east A, south B)
   pad::set_default_controller_bindings({
       button(cl.a, SDL_GAMEPAD_BUTTON_SOUTH),
@@ -176,6 +186,7 @@ void install() {
       button(cl.x, SDL_GAMEPAD_BUTTON_WEST),
       button(cl.y, SDL_GAMEPAD_BUTTON_NORTH),
   });
+#endif
   // With a pad (a Classic Controller) on port 0 the Nunchuk's controls are not read: the keyboard's
   // stick and Z also drive the Classic Controller's left stick and ZR, as the adapter maps them. (Its C
   // has no Classic Controller button: ZL is a photo.)

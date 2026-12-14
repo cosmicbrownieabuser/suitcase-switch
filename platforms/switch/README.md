@@ -23,7 +23,8 @@ Album, or without a disc image, it only says what is missing. Saves, settings an
 "Preparing shaders" screen makes every pipeline the game has used before, so that nothing pops in
 during play; + starts the game at once and leaves the rest to the background. When a new scene
 needs shaders that were never made, it pauses behind the black screen until they are, and after
-2 s the game shows its own waiting icon, as the Wii did while it loaded. In handheld mode the touch
+2 s the game shows its own waiting icon, as the Wii did while it loaded. The face buttons work as
+labelled (A, B, X and Y sit where the Classic Controller's do). In handheld mode the touch
 screen is the Wii Remote's pointer, and a finger held on it is A. A list of pipelines
 recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, for instance a PC's
 `pipeline_cache.db` (from `%APPDATA%\suitcase` on Windows, with the game closed): the recipes are the
