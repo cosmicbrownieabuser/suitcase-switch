@@ -5,7 +5,7 @@ shader cache, and the Preparing shaders screen makes every pipeline in it before
 install then shows that screen once, instead of shaders popping in on the title screen and in each new
 place.
 
-The list in the repository was recorded on a Switch over several play sessions: 539 pipelines. Each row is a pipeline's recipe (Aurora's GX render state: blending, texture stages,
+The list in the repository was recorded on a Switch over several play sessions (the town, houses, shops and the city): 739 pipelines. Each row is a pipeline's recipe (Aurora's GX render state: blending, texture stages,
 vertex layout) under a hash; it holds no game data, and the recipes are the same on every platform.
 
 To extend it, any `pipeline_cache.db` from a console's `sdmc:/switch/suitcase/cache/` or a PC's
