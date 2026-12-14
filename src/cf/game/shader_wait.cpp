@@ -34,8 +34,9 @@ using Clock = std::chrono::steady_clock;
 constexpr int kRunFrames = 3;
 // Then nothing may be missing for this many frames in a row (the GPU side runs a frame or two behind)
 constexpr int kQuietFrames = 5;
-// At most this long: a scene that keeps asking for new pipelines is shown anyway
-constexpr double kMaxSeconds = 30.0;
+// At most this long: a scene that keeps asking for new pipelines is shown anyway. A first launch with no
+// pipelines made yet can need a minute for the title screen alone (about half a second each).
+constexpr double kMaxSeconds = 120.0;
 
 enum class State { Idle, Running, Stopped, Done };
 
@@ -115,12 +116,22 @@ void Update() {
         finish(" (gave up)");
     }
 }
+double WaitSeconds() {
+    if (sState != State::Running && sState != State::Stopped) {
+        return -1.0;
+    }
+    return std::chrono::duration<double>(Clock::now() - sStart).count();
+}
 #else
 bool HoldFadeIn() {
     return false;
 }
 
 void Update() {}
+
+double WaitSeconds() {
+    return -1.0;
+}
 #endif
 
 } // namespace shaders

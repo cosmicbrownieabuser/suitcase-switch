@@ -20,6 +20,7 @@
 #include <cf/config.h>
 #include <cf/frame.h>
 #include <cf/debug.h>
+#include <cf/shader_wait.h>
 #include "game/boot.hpp"
 #include "sdk/shutdown.h"
 #include <suitcase/wpad_host.hpp>
@@ -202,6 +203,32 @@ public:
         (void)suitcase::sw::take_disc_stats();
     }
 };
+
+// A long wait behind a scene change's black screen (src/cf/game/shader_wait.cpp), mostly at a first launch: after
+// a few seconds a line at the bottom says what is happening, under the game's own waiting icon
+void DrawShaderWait() {
+    if (cf::shaders::WaitSeconds() < 5.0) {
+        return;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.92f),
+                            ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs |
+                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize;
+    if (ImGui::Begin("##shader_wait", nullptr, flags)) {
+        ImGui::SetWindowFontScale(1.3f);
+        const uint32_t left = aurora_pipelines_needed();
+        if (left > 0) {
+            ImGui::Text("Preparing shaders: %u left", left);
+        } else {
+            ImGui::TextUnformatted("Preparing shaders");
+        }
+    }
+    ImGui::End();
+}
 
 // True while + is held on a controller that Aurora has opened
 bool PlusHeld() {
@@ -436,6 +463,9 @@ int main(int argc, char* argv[]) {
                 cf::RunGameFrame();
             }
             cf::debug::draw();
+#ifdef __SWITCH__
+            DrawShaderWait();
+#endif
             // Saves the settings a moment after they change
             borealis::config::update();
         } catch (const cf::sdk::ExitRequested&) {

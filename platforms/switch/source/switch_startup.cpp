@@ -27,9 +27,11 @@ size_t __nx_heap_size = 0;
 void userAppInit(void) {
   suitcase::sw::vulkan_env_setup();  // before nv: the driver reads its environment when it starts
   nvInitialize();                    // the GPU service the Vulkan driver talks to
+  romfsInit();                       // the NRO's own files (romfs:/), if it has any: fails quietly if not
 }
 
 void userAppExit(void) {
+  romfsExit();
   nvExit();
 }
 

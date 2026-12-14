@@ -166,10 +166,30 @@ nx_generate_nacp(
   NAME "Suitcase"
   AUTHOR "Suitcase contributors"
   VERSION "${PROJECT_VERSION}")
-nx_create_nro(suitcase
-  OUTPUT "${CMAKE_BINARY_DIR}/suitcase.nro"
-  NACP "${CMAKE_CURRENT_BINARY_DIR}/suitcase.nacp"
-  ICON "${CMAKE_CURRENT_LIST_DIR}/icon.jpg")
+# The NRO's romfs: a list of pipelines for Aurora to prepare at the first launch, if one is put in
+# romfs/initial_pipeline_cache.db (a pipeline_cache.db from a console or a PC that has played the game; see
+# README.md). Copied into the build folder, so that nothing else in romfs/ goes into the NRO.
+set(_sw_romfs "${CMAKE_CURRENT_BINARY_DIR}/romfs")
+file(REMOVE_RECURSE "${_sw_romfs}")
+file(GLOB _sw_romfs_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/romfs/*.db")
+if(_sw_romfs_files)
+  # configure_file: a changed list makes the build configure again and copy it anew
+  foreach(_f IN LISTS _sw_romfs_files)
+    get_filename_component(_name "${_f}" NAME)
+    configure_file("${_f}" "${_sw_romfs}/${_name}" COPYONLY)
+  endforeach()
+  message(STATUS "suitcase: the NRO's romfs has ${_sw_romfs_files}")
+  nx_create_nro(suitcase
+    OUTPUT "${CMAKE_BINARY_DIR}/suitcase.nro"
+    NACP "${CMAKE_CURRENT_BINARY_DIR}/suitcase.nacp"
+    ICON "${CMAKE_CURRENT_LIST_DIR}/icon.jpg"
+    ROMFS "${_sw_romfs}")
+else()
+  nx_create_nro(suitcase
+    OUTPUT "${CMAKE_BINARY_DIR}/suitcase.nro"
+    NACP "${CMAKE_CURRENT_BINARY_DIR}/suitcase.nacp"
+    ICON "${CMAKE_CURRENT_LIST_DIR}/icon.jpg")
+endif()
 
 # --- Optimisation ---------------------------------------------------------------
 # With frame records, so the sampling profiler (source/switch_profiler.cpp) can follow calls through

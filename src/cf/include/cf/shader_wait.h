@@ -11,5 +11,8 @@ bool HoldFadeIn();
 // Once a tick, before the game's frame (RunGameFrame): ends the wait once the shaders are made.
 void Update();
 
+// How long the current wait has lasted, in seconds; negative when there is none
+double WaitSeconds();
+
 } // namespace shaders
 } // namespace cf

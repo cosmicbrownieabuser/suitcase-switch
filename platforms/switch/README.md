@@ -27,7 +27,8 @@ needs shaders that were never made, it pauses behind the black screen until they
 screen is the Wii Remote's pointer, and a finger held on it is A. A list of pipelines
 recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, for instance a PC's
 `pipeline_cache.db` (from `%APPDATA%\suitcase` on Windows, with the game closed): the recipes are the
-same on every platform. Deleting `cache/` only means the shaders are compiled again.
+same on every platform. Put in `romfs/` instead, the list is built into the NRO, so a fresh install
+prepares it at its first launch (`romfs/README.md`). Deleting `cache/` only means the shaders are compiled again.
 
 ## Measuring speed
 
