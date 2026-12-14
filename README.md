@@ -11,6 +11,8 @@ This port was LLM-assisted. Claude Opus 5.5 helped with documentation and checki
 
 This repository does **not** contain any game assets. An existing copy of the game is required.
 
+This repository is also NOT affiliated with Cuyler36, Aurora, borealis, Alexgg1014, or the Dusklight team.
+
 Supported versions:
 
 - `RUUE01_00`: Rev 0 (USA)
@@ -85,5 +87,12 @@ files are kept in the per-user `suitcase` data directory.
 Press F1 to bring up the debug menu. You can also press F2 to toggle speedup on/off.
 
 ## Credits
-
-- encounter & contributors for aurora and borealis.
+Cuyler36 (suitcase, cf-decomp, Cuyler's versions of aurora + borealis):
+[https://github.com/Cuyler36/suitcase](url) 
+[https://github.com/ACreTeam/cf-decomp](url)
+[https://github.com/Cuyler36/aurora](url)
+[https://github.com/Cuyler36/borealis](url)
+Alexgg1014 (The-Legend-of-Zelda-Twilight-Princess-Alek-s-Ultimate-NX-Edition for the Switch pieces):[ https://github.com/Alexgg1014/The-Legend-of-Zelda-Twilight-Princess-Alek-s-Ultimate-NX-Edition](url)
+encounter (aurora, borealis):
+[https://github.com/encounter/aurora](url)
+[https://github.com/encounter/borealis](url)
