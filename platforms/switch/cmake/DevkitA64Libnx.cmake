@@ -37,6 +37,12 @@ if(NOT EXISTS "${DEVKITPRO}/cmake/Platform/NintendoSwitch.cmake")
                       "Point it at the install, for instance in PowerShell: $env:DEVKITPRO = \"C:/devkitPro\"")
 endif()
 set(DEVKITA64 "${DEVKITPRO}/devkitA64")
+# libnx's switch.specs finds its linker script with getenv(DEVKITPRO) while linking, so links run with the
+# value found here, whatever the shell that builds says
+if(CMAKE_HOST_WIN32)
+  set(CMAKE_C_LINKER_LAUNCHER "${CMAKE_COMMAND};-E;env;DEVKITPRO=${DEVKITPRO}")
+  set(CMAKE_CXX_LINKER_LAUNCHER "${CMAKE_COMMAND};-E;env;DEVKITPRO=${DEVKITPRO}")
+endif()
 set(NX_ROOT "${DEVKITPRO}/libnx")
 set(SWITCH_PORTLIBS "${DEVKITPRO}/portlibs/switch")
 
