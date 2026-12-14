@@ -9,7 +9,9 @@
 // on-screen speed both ways; the pointer follows whichever of the mouse and the right stick moved last, and
 // the left stick starting to move the player, or a D-pad press, hides it, as on a Wii Remote pointed away,
 // so the game's menus take the stick and the cursor goes. A finger on the touch screen moves the pointer (aurora
-// makes its touches the pointer, as the mouse) and, held there, is A (suitcase::wpad::touch_click).
+// makes its touches the pointer, as the mouse) and, held there, is A (suitcase::wpad::touch_click). Turning the
+// controller moves it too, through its gyro (a detached Joy-Con pair by default, suitcase::wpad::take_motion_turn):
+// from hidden, a deliberate turn brings it back at the centre, and clicking the right stick puts it there.
 #include <cf/classic.h>
 
 #include <suitcase/wpad_host.hpp>
@@ -25,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace cf {
 namespace input {
@@ -36,6 +39,11 @@ constexpr float kNunchukReach = 100.f;
 constexpr int kClampMin = 30;
 constexpr int kClampMax = 71;
 constexpr float kSampleSeconds = static_cast<float>(aurora::wpad::kSampleIntervalNs) / 1e9f;
+// The gyro pointer: the turn that crosses the screen at sensitivity 1, and the turn that brings a hidden pointer
+// back (summed over a moment: a hand's sway while walking stays below it)
+constexpr float kRadiansPerScreen = 40.f * std::numbers::pi_v<float> / 180.f;
+constexpr float kWakeRadians = 0.1f;
+constexpr float kWakeDecay = 0.85f;
 
 constexpr std::array<std::pair<u32, u32>, 13> kButtons{{
     {WPAD_CL_BUTTON_A, WPAD_BUTTON_A},
@@ -70,6 +78,8 @@ struct Channel {
   float mouseX = 0, mouseY = 0;
   // A from the touch screen, as of the last read
   bool touchA = false;
+  // The gyro's turn while the pointer is not its own, fading, until it is enough to take the pointer
+  float wakeYaw = 0, wakePitch = 0;
 };
 
 std::array<Channel, WPAD_MAX_CONTROLLERS> channels;
@@ -103,6 +113,12 @@ u32 remote_buttons(u32 classic) {
     }
   }
   return buttons;
+}
+
+// The window's width over its height
+float window_aspect() {
+  const auto size = aurora_get_window_size();
+  return size.width && size.height ? static_cast<float>(size.width) / size.height : 1.f;
 }
 
 void adapt(Channel& channel, KPADStatus& sample) {
@@ -176,8 +192,7 @@ void adapt(Channel& channel, KPADStatus& sample) {
       channel.pointerX = channel.mouseValid ? channel.mouseX : 0.f;
       channel.pointerY = channel.mouseValid ? channel.mouseY : 0.f;
     }
-    const auto size = aurora_get_window_size();
-    const float aspect = size.width && size.height ? static_cast<float>(size.width) / size.height : 1.f;
+    const float aspect = window_aspect();
     // Squared for fine control near the centre
     const float speed =
         2.f * suitcase::wpad::pad_settings().pointerSpeed * std::hypot(right.x, right.y) * kSampleSeconds;
@@ -191,6 +206,43 @@ void adapt(Channel& channel, KPADStatus& sample) {
     sample.pos = {channel.pointerX, channel.pointerY};
     sample.dpd_valid_fg = 2;
   }
+}
+
+// The gyro's turn since the last read, on the pointer: moving it from where it is while it is the gyro's (or the
+// right stick's), or taking it, at the centre if it was hidden, once the turn is deliberate
+void apply_motion(Channel& channel, const suitcase::wpad::MotionTurn& turn) {
+  if (turn.recenter) {
+    channel.pointerHidden = false;
+    channel.padPointer = true;
+    channel.pointerX = channel.pointerY = 0;
+    channel.wakeYaw = channel.wakePitch = 0;
+    return;
+  }
+
+  const float scale = 2.f * suitcase::wpad::pad_settings().motionSensitivity / kRadiansPerScreen;
+  if (channel.padPointer && !channel.pointerHidden) {
+    // Yaw to the left moves it left, pitch up moves it up (KPAD's y grows downward); the same on-screen speed
+    // both ways
+    channel.pointerX = std::clamp(channel.pointerX - turn.yaw * scale, -1.f, 1.f);
+    channel.pointerY = std::clamp(channel.pointerY - turn.pitch * scale * window_aspect(), -1.f, 1.f);
+    return;
+  }
+
+  channel.wakeYaw = channel.wakeYaw * kWakeDecay + turn.yaw;
+  channel.wakePitch = channel.wakePitch * kWakeDecay + turn.pitch;
+  if (std::hypot(channel.wakeYaw, channel.wakePitch) < kWakeRadians) {
+    return;
+  }
+  if (channel.pointerHidden || !channel.mouseValid) {
+    channel.pointerX = channel.pointerY = 0;
+  } else {
+    // The touch screen's (or mouse's) pointer was showing: on from there
+    channel.pointerX = channel.mouseX;
+    channel.pointerY = channel.mouseY;
+  }
+  channel.pointerHidden = false;
+  channel.padPointer = true;
+  channel.wakeYaw = channel.wakePitch = 0;
 }
 
 } // namespace
@@ -210,6 +262,13 @@ void AdaptKpad(s32 channelId, KPADStatus* samples, s32 count) {
   const u32 touchTrig = touchA && !channel.touchA ? WPAD_BUTTON_A : 0;
   const u32 touchRelease = !touchA && channel.touchA ? WPAD_BUTTON_A : 0;
   channel.touchA = touchA;
+  // The gyro pointer (the first remote only), before the samples take the pointer's place
+  suitcase::wpad::MotionTurn turn;
+  if (channelId == 0 && suitcase::wpad::take_motion_turn(&turn)) {
+    apply_motion(channel, turn);
+  } else {
+    channel.wakeYaw = channel.wakePitch = 0;
+  }
   // Oldest first, so presses and releases follow the samples
   for (s32 i = count - 1; i >= 0; i--) {
     KPADStatus& sample = samples[i];

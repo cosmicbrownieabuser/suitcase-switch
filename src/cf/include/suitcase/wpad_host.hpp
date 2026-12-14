@@ -25,6 +25,13 @@ struct PadSettings {
   float pointerSpeed = 1.2f;
   // Hide the OS cursor over the game (it draws its own); layers above (the debug UI) still show it
   bool hideCursor = true;
+  // What turning a controller does to the pointer, through its gyro: nothing, the pointer for a detached Joy-Con
+  // pair (the right one, held as a Wii Remote), or the pointer for any controller that reports motion (a Pro
+  // Controller, the console in handheld mode)
+  enum class MotionPointer { Off, JoyConPair, AnyController };
+  MotionPointer motionPointer = MotionPointer::JoyConPair;
+  // The pointer's travel per turn: at 1, turning the controller 40 degrees crosses the screen
+  float motionSensitivity = 1.f;
 };
 
 void set_pad_settings(const PadSettings& settings);
@@ -38,6 +45,15 @@ struct StickReading {
 };
 
 StickReading left_stick_reading();
+
+// The gyro pointer (PadSettings::motionPointer): how far the controller in hand turned since the last call, in
+// radians (yaw to the left, pitch up), and whether its right stick was clicked (recenter). False while the gyro
+// does not move the pointer: turned off, or no controller of the kind it is set for is reporting motion.
+struct MotionTurn {
+  float yaw = 0, pitch = 0;
+  bool recenter = false;
+};
+bool take_motion_turn(MotionTurn* turn);
 
 // A finger on the touch screen (handheld Switch) is the Wii Remote's pointer, through aurora's touch events;
 // held there, it is also A, from the tick after it touched down, so that the pointer is in place first

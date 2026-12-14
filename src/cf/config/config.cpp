@@ -12,6 +12,7 @@
 #include <cf/frame.h>
 #include <cf/screen.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 
@@ -79,6 +80,9 @@ borealis::config::Var<float> deadZone{"input.deadZone", 0.1f, {.min = 0.f, .max 
 borealis::config::Var<float> triggerThreshold{"input.triggerThreshold", 0.5f, {.min = 0.1f, .max = 0.9f}};
 borealis::config::Var<float> pointerSpeed{"input.pointerSpeed", 1.2f, {.min = 0.2f, .max = 4.f}};
 borealis::config::Var<bool> hideCursor{"input.hideCursor", true};
+// suitcase::wpad::PadSettings::MotionPointer: 0 off, 1 a detached Joy-Con pair, 2 any controller with motion
+borealis::config::Var<int> motionPointer{"input.motionPointer", 1, {.min = 0, .max = 2}};
+borealis::config::Var<float> motionSensitivity{"input.motionSensitivity", 1.f, {.min = 0.25f, .max = 4.f}};
 
 namespace {
 
@@ -89,6 +93,8 @@ void ApplyPadSettings() {
         .triggerThreshold = triggerThreshold,
         .pointerSpeed = pointerSpeed,
         .hideCursor = hideCursor,
+        .motionPointer = static_cast<suitcase::wpad::PadSettings::MotionPointer>(std::clamp<int>(motionPointer, 0, 2)),
+        .motionSensitivity = motionSensitivity,
     });
 }
 
@@ -105,10 +111,12 @@ void Load(const char* userPath) {
 
     // Applied now and on every change, for the vars' lifetime
     for (borealis::config::Var<float>* var :
-         {&input::stickGain, &input::deadZone, &input::triggerThreshold, &input::pointerSpeed}) {
+         {&input::stickGain, &input::deadZone, &input::triggerThreshold, &input::pointerSpeed,
+          &input::motionSensitivity}) {
         var->on_change([] { input::ApplyPadSettings(); }).release();
     }
     input::hideCursor.on_change([] { input::ApplyPadSettings(); }).release();
+    input::motionPointer.on_change([] { input::ApplyPadSettings(); }).release();
     input::ApplyPadSettings();
 
     // The game reads it once, at boot: later changes apply at the next start

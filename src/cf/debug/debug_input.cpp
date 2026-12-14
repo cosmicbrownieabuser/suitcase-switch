@@ -72,6 +72,19 @@ void DrawInputWindow(bool* open) {
         config::input::hideCursor.set(hideCursor);
     }
 
+    ImGui::SeparatorText("Motion pointer");
+    int motionPointer = config::input::motionPointer;
+    bool motionChanged = ImGui::RadioButton("Off", &motionPointer, 0);
+    ImGui::SameLine();
+    motionChanged |= ImGui::RadioButton("Joy-Con pair", &motionPointer, 1);
+    ImGui::SameLine();
+    motionChanged |= ImGui::RadioButton("Any controller", &motionPointer, 2);
+    if (motionChanged) {
+        config::input::motionPointer.set(motionPointer);
+    }
+    VarSlider("Motion sensitivity", config::input::motionSensitivity, "%.2f");
+    ImGui::TextDisabled("Turn the controller to move the pointer; click the right stick to recenter it");
+
     ImGui::SeparatorText("Left stick");
     const auto stick = suitcase::wpad::left_stick_reading();
     if (!stick.connected) {

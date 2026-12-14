@@ -25,7 +25,13 @@ during play; + starts the game at once and leaves the rest to the background. Wh
 needs shaders that were never made, it pauses behind the black screen until they are, and after
 2 s the game shows its own waiting icon, as the Wii did while it loaded. The face buttons work as
 labelled (A, B, X and Y sit where the Classic Controller's do). In handheld mode the touch
-screen is the Wii Remote's pointer, and a finger held on it is A. A list of pipelines
+screen is the Wii Remote's pointer, and a finger held on it is A. With the Joy-Cons detached (docked
+or not), turning the right one moves the pointer, as pointing a Wii Remote did: from hidden, a
+deliberate turn brings the pointer back at the centre, and clicking the right stick recenters it.
+Shaking the controller in hand is the Wii Remote's shake (the net, climbing out of a pitfall). The
+debug UI's Input window (or `input.motionPointer` and `input.motionSensitivity` in `config.json`)
+turns the motion pointer off, or on for any controller with motion: a Pro Controller, the handheld
+console. A single Joy-Con held sideways has no motion. A list of pipelines
 recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, for instance a PC's
 `pipeline_cache.db` (from `%APPDATA%\suitcase` on Windows, with the game closed): the recipes are the
 same on every platform. Put in `romfs/` instead, the list is built into the NRO, so a fresh install

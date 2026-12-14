@@ -7,9 +7,8 @@
   joystick, always present, and the question of which hardware is behind it
   stays with the system.
 
-  Rumble and motion do not go through SDL on this console; they use libnx
-  directly (extern/aurora/lib/device_switch.cpp). Everything here returns
-  "unsupported" for them.
+  Motion goes through SDL's joystick sensors (NXMotion* below). Rumble does not
+  go through SDL on this console, and returns "unsupported".
 
   Licensed like the rest of SDL (zlib).
 */
@@ -58,10 +57,48 @@ static const char k_mapping[] =
     "back:b8,start:b9,leftstick:b10,rightstick:b11,dpup:b12,dpdown:b13,dpleft:b14,dpright:b15,"
     "leftx:a0,lefty:a1,rightx:a2,righty:a3,";
 
+// Motion: libnx's six-axis sensors, sent as SDL's. ACCEL and GYRO are the
+// controller in hand: a Pro Controller, the console's attached Joy-Cons in
+// handheld mode, or the right Joy-Con of a detached pair (the one held as a Wii
+// Remote). ACCEL_L and GYRO_L are the left Joy-Con of a detached pair, and only
+// a pair sends them. A single Joy-Con held sideways has no motion here.
+//
+// Units and axes: libnx gives g and revolutions per second in Nintendo's frame
+// (X right, Y forward, Z up, and acceleration as the pull of gravity: a
+// controller lying flat reads Z -1). SDL wants m/s^2 and radians per second with
+// X right, Y up and Z toward the player, and acceleration pointing away from the
+// ground (lying flat: Y +9.8). This is the frame SDL's HIDAPI Switch driver
+// gives the same controllers.
+enum
+{
+    kMotionHandheld,
+    kMotionFullKey,
+    kMotionDualLeft,
+    kMotionDualRight,  // right after Left: one call gets the pair's two handles
+    kMotionHandles,
+};
+
+#define NX_MOTION_STATES 16
+#define NX_STANDARD_GRAVITY 9.80665f
+#define NX_TWO_PI 6.28318530717958647692f
+
+typedef struct
+{
+    HidSixAxisSensorHandle handle;
+    bool valid;         // libnx gave the handle
+    bool started;       // hidStartSixAxisSensor took it
+    u32 retry;          // updates to wait before trying to start it again
+    u64 last_sample;    // sampling_number of the newest state sent; 0 before any
+    Uint64 clock_ns;    // the sensor's own clock, advanced by each state's delta_time
+} NXMotion;
+
 static struct
 {
     PadState pad;
     u64 held;  // buttons seen at the previous update
+    bool motion_wanted;   // SDL has a sensor enabled
+    bool motion_started;  // the six-axis sensors are running
+    NXMotion motion[kMotionHandles];
 } g_nx;
 
 static bool NXJoystickInit(void)
@@ -138,6 +175,11 @@ static bool NXJoystickOpen(SDL_Joystick *joystick, int index)
     joystick->nbuttons = kButtonCount;
     joystick->naxes = kAxisCount;
     joystick->nhats = 0;
+    // Joy-Cons and the Pro Controller sample motion at about 200 Hz
+    SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_GYRO, 200.0f);
+    SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL, 200.0f);
+    SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_GYRO_L, 200.0f);
+    SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL_L, 200.0f);
     return true;
 }
 
@@ -161,9 +203,155 @@ static bool NXJoystickSendEffect(SDL_Joystick *joystick, const void *data, int s
     return SDL_Unsupported();
 }
 
+// Started and stopped from the update, where the pad has been read
 static bool NXJoystickSetSensorsEnabled(SDL_Joystick *joystick, bool enabled)
 {
-    return SDL_Unsupported();
+    g_nx.motion_wanted = enabled;
+    return true;
+}
+
+// Every handle the player-one pad can have: which one is in use can change at
+// any time, when the Joy-Cons come off the console or a Pro Controller turns on.
+// Each is started the first time it is used (NXMotionSend), and tried again a
+// second later if that failed.
+static void NXMotionStart(void)
+{
+    HidSixAxisSensorHandle handles[2];
+    SDL_zeroa(g_nx.motion);
+    if (R_SUCCEEDED(hidGetSixAxisSensorHandles(handles, 1, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld))) {
+        g_nx.motion[kMotionHandheld].handle = handles[0];
+        g_nx.motion[kMotionHandheld].valid = true;
+    }
+    if (R_SUCCEEDED(hidGetSixAxisSensorHandles(handles, 1, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey))) {
+        g_nx.motion[kMotionFullKey].handle = handles[0];
+        g_nx.motion[kMotionFullKey].valid = true;
+    }
+    if (R_SUCCEEDED(hidGetSixAxisSensorHandles(handles, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual))) {
+        g_nx.motion[kMotionDualLeft].handle = handles[0];
+        g_nx.motion[kMotionDualLeft].valid = true;
+        g_nx.motion[kMotionDualRight].handle = handles[1];
+        g_nx.motion[kMotionDualRight].valid = true;
+    }
+    g_nx.motion_started = true;
+}
+
+static void NXMotionStop(void)
+{
+    for (int i = 0; i < kMotionHandles; ++i) {
+        if (g_nx.motion[i].started) {
+            hidStopSixAxisSensor(g_nx.motion[i].handle);
+        }
+    }
+    SDL_zeroa(g_nx.motion);
+    g_nx.motion_started = false;
+}
+
+// The states this sensor took since the last update, oldest first, as SDL's
+static void NXMotionSend(SDL_Joystick *joystick, NXMotion *motion, SDL_SensorType accelType,
+                         SDL_SensorType gyroType, Uint64 now)
+{
+    if (!motion->valid) {
+        return;
+    }
+    if (!motion->started) {
+        if (motion->retry > 0) {
+            --motion->retry;
+            return;
+        }
+        if (R_FAILED(hidStartSixAxisSensor(motion->handle))) {
+            motion->retry = 60;
+            return;
+        }
+        motion->started = true;
+    }
+
+    HidSixAxisSensorState states[NX_MOTION_STATES];
+    const size_t count = hidGetSixAxisSensorStates(motion->handle, states, NX_MOTION_STATES);
+    if (count == 0) {
+        return;
+    }
+
+    // By sampling number, whatever order libnx keeps them in
+    for (size_t i = 1; i < count; ++i) {
+        const HidSixAxisSensorState state = states[i];
+        size_t j = i;
+        for (; j > 0 && states[j - 1].sampling_number > state.sampling_number; --j) {
+            states[j] = states[j - 1];
+        }
+        states[j] = state;
+    }
+
+    // A controller that reconnected counts from the start again
+    if (states[count - 1].sampling_number < motion->last_sample) {
+        motion->last_sample = 0;
+    }
+    // At the start, only the newest: the older ones are from before anyone asked
+    const size_t first = motion->last_sample == 0 ? count - 1 : 0;
+    for (size_t i = first; i < count; ++i) {
+        const HidSixAxisSensorState *state = &states[i];
+        if ((state->attributes & HidSixAxisSensorAttribute_IsConnected) == 0 ||
+            (motion->last_sample != 0 && state->sampling_number <= motion->last_sample)) {
+            continue;
+        }
+        if (motion->last_sample == 0) {
+            motion->clock_ns = now;
+        } else {
+            Uint64 step = state->delta_time;
+            if (step < SDL_NS_PER_MS || step > 50 * SDL_NS_PER_MS) {
+                step = 5 * SDL_NS_PER_MS;
+            }
+            motion->clock_ns += step;
+        }
+        motion->last_sample = state->sampling_number;
+
+        const float accel[3] = {
+            -state->acceleration.x * NX_STANDARD_GRAVITY,
+            -state->acceleration.z * NX_STANDARD_GRAVITY,
+            state->acceleration.y * NX_STANDARD_GRAVITY,
+        };
+        const float gyro[3] = {
+            state->angular_velocity.x * NX_TWO_PI,
+            state->angular_velocity.z * NX_TWO_PI,
+            -state->angular_velocity.y * NX_TWO_PI,
+        };
+        SDL_SendJoystickSensor(now, joystick, accelType, motion->clock_ns, accel, 3);
+        SDL_SendJoystickSensor(now, joystick, gyroType, motion->clock_ns, gyro, 3);
+    }
+}
+
+static void NXMotionUpdate(SDL_Joystick *joystick, Uint64 now)
+{
+    if (g_nx.motion_wanted != g_nx.motion_started) {
+        if (g_nx.motion_wanted) {
+            NXMotionStart();
+        } else {
+            NXMotionStop();
+        }
+    }
+    if (!g_nx.motion_started) {
+        return;
+    }
+
+    // A controller on No1 is the one in hand (the console's own Joy-Cons are Handheld)
+    NXMotion *primary = NULL;
+    NXMotion *left = NULL;
+    if (padIsNpadActive(&g_nx.pad, HidNpadIdType_No1)) {
+        const u32 styles = hidGetNpadStyleSet(HidNpadIdType_No1);
+        if (styles & HidNpadStyleTag_NpadFullKey) {
+            primary = &g_nx.motion[kMotionFullKey];
+        } else if (styles & HidNpadStyleTag_NpadJoyDual) {
+            primary = &g_nx.motion[kMotionDualRight];
+            left = &g_nx.motion[kMotionDualLeft];
+        }
+    } else if (padIsHandheld(&g_nx.pad)) {
+        primary = &g_nx.motion[kMotionHandheld];
+    }
+    if (primary != NULL) {
+        NXMotionSend(joystick, primary, SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, now);
+    }
+    if (left != NULL) {
+        NXMotionSend(joystick, left, SDL_SENSOR_ACCEL_L, SDL_SENSOR_GYRO_L, now);
+    }
 }
 
 // libnx reports sticks as signed 16-bit already, but -32768..32767 is not
@@ -200,10 +388,16 @@ static void NXJoystickUpdate(SDL_Joystick *joystick)
     SDL_SendJoystickAxis(now, joystick, 1, ToAxis(left.y, true));
     SDL_SendJoystickAxis(now, joystick, 2, ToAxis(right.x, false));
     SDL_SendJoystickAxis(now, joystick, 3, ToAxis(right.y, true));
+
+    NXMotionUpdate(joystick, now);
 }
 
 static void NXJoystickClose(SDL_Joystick *joystick)
 {
+    g_nx.motion_wanted = false;
+    if (g_nx.motion_started) {
+        NXMotionStop();
+    }
 }
 
 static void NXJoystickQuit(void)

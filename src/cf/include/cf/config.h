@@ -62,6 +62,9 @@ extern borealis::config::Var<float> deadZone;
 extern borealis::config::Var<float> triggerThreshold;
 extern borealis::config::Var<float> pointerSpeed;
 extern borealis::config::Var<bool> hideCursor;
+// The gyro pointer: 0 off, 1 a detached Joy-Con pair, 2 any controller with motion; and its travel per turn
+extern borealis::config::Var<int> motionPointer;
+extern borealis::config::Var<float> motionSensitivity;
 
 } // namespace input
 
