@@ -111,6 +111,46 @@ void LogFailure(const char* what, const char* nandPath, const fs::path& host, co
                         reason.c_str());
 }
 
+// The original's bytes into the copy a safe write works on; empty, or what failed. Not
+// std::filesystem::copy_file: on the Switch it fails (its message just "error") on the SD card's files,
+// so every save failed with the game's "Could not access Wii system memory".
+std::string CopyContents(const fs::path& from, const fs::path& to) {
+    std::FILE* in = OpenHost(from, "rb");
+    if (in == nullptr) {
+        return std::string("opening it: ") + std::strerror(errno);
+    }
+    std::FILE* out = OpenHost(to, "wb");
+    if (out == nullptr) {
+        const int error = errno;
+        std::fclose(in);
+        return std::string("creating the copy: ") + std::strerror(error);
+    }
+    std::vector<char> buffer(256 * 1024);
+    std::string error;
+    while (true) {
+        const size_t n = std::fread(buffer.data(), 1, buffer.size(), in);
+        if (n > 0 && std::fwrite(buffer.data(), 1, n, out) != n) {
+            error = std::string("writing the copy: ") + std::strerror(errno);
+            break;
+        }
+        if (n < buffer.size()) {
+            if (std::ferror(in)) {
+                error = std::string("reading it: ") + std::strerror(errno);
+            }
+            break;
+        }
+    }
+    if (std::fclose(out) != 0 && error.empty()) {
+        error = std::string("closing the copy: ") + std::strerror(errno);
+    }
+    std::fclose(in);
+    if (!error.empty()) {
+        std::error_code ec;
+        fs::remove(to, ec);
+    }
+    return error;
+}
+
 std::string Describe(const fs::path& host) {
     std::error_code ec;
     const fs::file_status status = fs::status(host, ec);
@@ -144,8 +184,8 @@ s32 Open(const char* path, NANDFileInfo* info, u8 accType, bool safe) {
         file.origPath = host;
         file.tmpPath = host;
         file.tmpPath += ".safetmp";
-        if (!fs::copy_file(host, file.tmpPath, fs::copy_options::overwrite_existing, ec)) {
-            LogFailure("copying for a safe write", path, host, ec.message());
+        if (const std::string error = CopyContents(host, file.tmpPath); !error.empty()) {
+            LogFailure("copying for a safe write", path, host, error);
             return NAND_RESULT_FATAL_ERROR;
         }
         openPath = file.tmpPath;
