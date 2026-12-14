@@ -23,7 +23,6 @@
 #include "switch/profiler.hpp"
 #include "switch/startup.hpp"
 
-#include <aurora/perf.h>
 #include <switch.h>
 
 #include <atomic>
@@ -31,6 +30,8 @@
 #include <ctime>
 
 extern "C" char _start[]; // the NRO's first byte (libnx's crt0); the ELF is linked with it at 0
+// Aurora's aurora/perf.h, which this library is built without
+extern "C" uint32_t aurora_perf_pipeline_thread(void);
 
 namespace suitcase::sw {
 namespace {
