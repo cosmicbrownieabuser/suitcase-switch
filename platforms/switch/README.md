@@ -28,7 +28,9 @@ labelled (A, B, X and Y sit where the Classic Controller's do). In handheld mode
 screen is the Wii Remote's pointer, and a finger held on it is A. With the Joy-Cons detached (docked
 or not), turning the right one moves the pointer, as pointing a Wii Remote did: from hidden, a
 deliberate turn brings the pointer back at the centre, and clicking the right stick recenters it.
-Shaking the controller in hand is the Wii Remote's shake (the net, climbing out of a pitfall). The
+Shaking the controller in hand is the Wii Remote's shake (the net, climbing out of a pitfall), and
+the Wii Remote's rumble is the controller's (HD rumble; the console's Controller Vibration setting
+turns it off). The
 debug UI's Input window (or `input.motionPointer` and `input.motionSensitivity` in `config.json`)
 turns the motion pointer off, or on for any controller with motion: a Pro Controller, the handheld
 console. A single Joy-Con held sideways has no motion. A list of pipelines

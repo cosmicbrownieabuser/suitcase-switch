@@ -7,8 +7,8 @@
   joystick, always present, and the question of which hardware is behind it
   stays with the system.
 
-  Motion goes through SDL's joystick sensors (NXMotion* below). Rumble does not
-  go through SDL on this console, and returns "unsupported".
+  Motion goes through SDL's joystick sensors (NXMotion* below), and rumble
+  through libnx's vibration devices (NXRumble* below).
 
   Licensed like the rest of SDL (zlib).
 */
@@ -92,10 +92,31 @@ typedef struct
     Uint64 clock_ns;    // the sensor's own clock, advanced by each state's delta_time
 } NXMotion;
 
+// Rumble: each style the player-one pad can have has two vibration devices (the
+// two Joy-Cons, or a Pro Controller's two motors). SDL's low and high
+// frequency intensities drive the low and high bands of both, at the
+// frequencies Nintendo's own defaults use; the controller in hand gets them and
+// the others are stopped, so a controller put down does not keep buzzing.
+enum
+{
+    kRumbleHandheld,
+    kRumbleFullKey,
+    kRumbleJoyDual,
+    kRumbleStyles,
+};
+
+#define NX_RUMBLE_FREQ_LOW 160.0f
+#define NX_RUMBLE_FREQ_HIGH 320.0f
+// Full strength on HD rumble is harsh; a Wii Remote's motor was a buzz
+#define NX_RUMBLE_MAX_AMP 0.8f
+
 static struct
 {
     PadState pad;
     u64 held;  // buttons seen at the previous update
+    bool rumble_ready;  // the vibration devices were set up
+    bool rumble_valid[kRumbleStyles];
+    HidVibrationDeviceHandle rumble_handles[kRumbleStyles][2];
     bool motion_wanted;   // SDL has a sensor enabled
     bool motion_started;  // the six-axis sensors are running
     NXMotion motion[kMotionHandles];
@@ -180,12 +201,8 @@ static bool NXJoystickOpen(SDL_Joystick *joystick, int index)
     SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL, 200.0f);
     SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_GYRO_L, 200.0f);
     SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL_L, 200.0f);
+    SDL_SetBooleanProperty(SDL_GetJoystickProperties(joystick), SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, true);
     return true;
-}
-
-static bool NXJoystickRumble(SDL_Joystick *joystick, Uint16 low, Uint16 high)
-{
-    return SDL_Unsupported();
 }
 
 static bool NXJoystickRumbleTriggers(SDL_Joystick *joystick, Uint16 left, Uint16 right)
@@ -201,6 +218,65 @@ static bool NXJoystickSetLED(SDL_Joystick *joystick, Uint8 red, Uint8 green, Uin
 static bool NXJoystickSendEffect(SDL_Joystick *joystick, const void *data, int size)
 {
     return SDL_Unsupported();
+}
+
+static void NXRumbleSetup(void)
+{
+    if (g_nx.rumble_ready) {
+        return;
+    }
+    g_nx.rumble_ready = true;
+    g_nx.rumble_valid[kRumbleHandheld] = R_SUCCEEDED(hidInitializeVibrationDevices(
+        g_nx.rumble_handles[kRumbleHandheld], 2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld));
+    g_nx.rumble_valid[kRumbleFullKey] = R_SUCCEEDED(hidInitializeVibrationDevices(
+        g_nx.rumble_handles[kRumbleFullKey], 2, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey));
+    g_nx.rumble_valid[kRumbleJoyDual] = R_SUCCEEDED(hidInitializeVibrationDevices(
+        g_nx.rumble_handles[kRumbleJoyDual], 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual));
+}
+
+// The style of the controller in hand, as the motion code picks it; -1 for none
+static int NXRumbleStyle(void)
+{
+    if (padIsNpadActive(&g_nx.pad, HidNpadIdType_No1)) {
+        const u32 styles = hidGetNpadStyleSet(HidNpadIdType_No1);
+        if (styles & HidNpadStyleTag_NpadFullKey) {
+            return kRumbleFullKey;
+        }
+        if (styles & HidNpadStyleTag_NpadJoyDual) {
+            return kRumbleJoyDual;
+        }
+        return -1;
+    }
+    return padIsHandheld(&g_nx.pad) ? kRumbleHandheld : -1;
+}
+
+static bool NXJoystickRumble(SDL_Joystick *joystick, Uint16 low, Uint16 high)
+{
+    NXRumbleSetup();
+    // The console's "Controller Vibration" setting: off means none
+    bool permitted = true;
+    if (R_SUCCEEDED(hidIsVibrationPermitted(&permitted)) && !permitted) {
+        low = high = 0;
+    }
+
+    const HidVibrationValue stop = {0.0f, NX_RUMBLE_FREQ_LOW, 0.0f, NX_RUMBLE_FREQ_HIGH};
+    HidVibrationValue on = stop;
+    on.amp_low = NX_RUMBLE_MAX_AMP * (float)low / 65535.0f;
+    on.amp_high = NX_RUMBLE_MAX_AMP * (float)high / 65535.0f;
+
+    const int active = NXRumbleStyle();
+    bool sent = false;
+    for (int i = 0; i < kRumbleStyles; ++i) {
+        if (!g_nx.rumble_valid[i]) {
+            continue;
+        }
+        const HidVibrationValue *value = i == active ? &on : &stop;
+        const HidVibrationValue values[2] = {*value, *value};
+        if (R_SUCCEEDED(hidSendVibrationValues(g_nx.rumble_handles[i], values, 2)) && i == active) {
+            sent = true;
+        }
+    }
+    return sent || (low == 0 && high == 0) ? true : SDL_Unsupported();
 }
 
 // Started and stopped from the update, where the pad has been read
@@ -394,6 +470,9 @@ static void NXJoystickUpdate(SDL_Joystick *joystick)
 
 static void NXJoystickClose(SDL_Joystick *joystick)
 {
+    if (g_nx.rumble_ready) {
+        NXJoystickRumble(joystick, 0, 0);
+    }
     g_nx.motion_wanted = false;
     if (g_nx.motion_started) {
         NXMotionStop();
