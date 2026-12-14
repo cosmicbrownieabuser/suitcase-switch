@@ -24,7 +24,12 @@
 #include "sdk/shutdown.h"
 #include <suitcase/wpad_host.hpp>
 #ifdef __SWITCH__
+#include <aurora/gfx.h>
 #include <aurora/perf.h>
+#include <imgui.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <chrono>
 #include "switch/disc_scan.hpp" // platforms/switch
@@ -148,13 +153,18 @@ public:
         const double retraceWait = perFrame(retraceNs);
         // The whole window's CPU time over its frames: the loop's own bits between frames are in it too
         const double cpuMs = perFrame(static_cast<double>(cpuNs - m_cpuNs));
+        // Pipelines made in the window (a new one is drawn only once it exists: what pops in) and still waiting
+        const AuroraStats* stats = aurora_get_stats();
+        const uint32_t created = stats->createdPipelines;
         ++m_window;
         Log.info("timing #{} over {:.0f} s: {:.1f} fps, {:.1f} ticks/s | ms per frame: main thread {:.1f} (working "
                  "{:.1f}, on a CPU core {:.1f}; waiting for GX {:.1f}, for a frame slot {:.1f}, for the retrace "
-                 "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f}",
+                 "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f} | pipelines made {}, waiting {}",
                  m_window, seconds, frames / seconds, m_ticks / seconds, mainMs,
                  std::max(0.0, mainMs - gxWait - slotWait - retraceWait), cpuMs, gxWait, slotWait, retraceWait,
-                 perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)));
+                 perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)),
+                 created - m_created, stats->queuedPipelines);
+        m_created = created;
         suitcase::sw::mark_sampler_window(m_window);
         m_windowStart = now;
         m_mainTime = {};
@@ -170,7 +180,88 @@ private:
     uint32_t m_ticks = 0;
     uint32_t m_window = 0;
     uint64_t m_cpuNs = suitcase::sw::thread_cpu_ns();
+    uint32_t m_created = aurora_get_stats()->createdPipelines;
 };
+
+// True while + is held on a controller that Aurora has opened
+bool PlusHeld() {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    bool held = false;
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+        SDL_Gamepad* pad = SDL_GetGamepadFromID(ids[i]);
+        held = held || (pad != nullptr && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START));
+    }
+    SDL_free(ids);
+    return held;
+}
+
+// Before the game starts, makes every pipeline it has used before: those in Aurora's pipeline cache, and in an
+// initial_pipeline_cache.db next to the saves. Aurora queues them at startup to make in the background; made
+// here instead, while the player waits, they are ready before anything draws with them, and nothing pops in.
+// Pressing + starts the game at once and leaves the rest to the background. Returns false if the program
+// is closing.
+bool PrepareShaders() {
+    const AuroraStats* stats = aurora_get_stats();
+    const uint32_t total = stats->queuedPipelines;
+    if (total == 0) {
+        return true;
+    }
+    Log.info("preparing {} pipelines before the game starts", total);
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    bool plusWasHeld = PlusHeld();
+    bool skipped = false;
+    bool exiting = false;
+    while (!exiting && stats->queuedPipelines != 0) {
+        for (const AuroraEvent* event = aurora_update(); event != nullptr && event->type != AURORA_NONE; ++event) {
+            exiting = exiting || event->type == AURORA_EXIT;
+        }
+        // A new press only, not a + still held from before
+        const bool plusHeld = PlusHeld();
+        if (plusHeld && !plusWasHeld) {
+            skipped = true;
+            break;
+        }
+        plusWasHeld = plusHeld;
+        if (exiting || !aurora_begin_frame()) {
+            SDL_Delay(16);
+            continue;
+        }
+        const uint32_t left = std::min(stats->queuedPipelines, total);
+        const uint32_t done = total - left;
+        const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+        GXSetCopyClear(GXColor{0x10, 0x18, 0x10, 0xFF}, GX_MAX_Z24);
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.6f, 0.f), ImGuiCond_Always);
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs |
+                                       ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize;
+        if (ImGui::Begin("##prepare_shaders", nullptr, flags)) {
+            ImGui::SetWindowFontScale(1.6f);
+            ImGui::TextUnformatted("Preparing shaders");
+            ImGui::Text("%u of %u", done, total);
+            ImGui::ProgressBar(static_cast<float>(done) / static_cast<float>(total), ImVec2(-1.f, 0.f), "");
+            if (done >= 8 && elapsed > 2.0) {
+                const int remaining = static_cast<int>(elapsed / done * left);
+                ImGui::Text("About %d min %02d s left", remaining / 60, remaining % 60);
+            } else {
+                ImGui::TextUnformatted(" ");
+            }
+            ImGui::Spacing();
+            ImGui::TextWrapped("The game starts when this is done, so that nothing has to be compiled while you "
+                               "play. Press + to start now instead.");
+        }
+        ImGui::End();
+        aurora_end_frame();
+    }
+    const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    const uint32_t left = std::min(stats->queuedPipelines, total);
+    Log.info("prepared {} of {} pipelines in {:.1f} s{}", total - left, total, seconds,
+             skipped ? "; + pressed, the rest are made in the background" : "");
+    return !exiting;
+}
 } // namespace
 #endif
 
@@ -260,6 +351,12 @@ int main(int argc, char* argv[]) {
         Shutdown(false);
         return 1;
     }
+#ifdef __SWITCH__
+    if (!PrepareShaders()) {
+        Shutdown(true);
+        return 0;
+    }
+#endif
     if (!cf::BootGame()) {
         Shutdown(true);
         return 1;

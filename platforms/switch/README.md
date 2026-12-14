@@ -19,9 +19,12 @@ The result is `build/switch-release/suitcase.nro`. Copy it to `sdmc:/switch/suit
 disc image of the game (`.iso` or `.rvz`) and your Wii's `keys.bin`, and start it as a title takeover:
 hold R while starting any installed game, then pick Suitcase in the homebrew menu. Started from the
 Album, or without a disc image, it only says what is missing. Saves, settings and the log
-(`logs/`) go to the same folder, and the shader caches to `cache/`: from the second launch on, the
-shaders the game has used before are compiled in the background while it starts. Deleting `cache/`
-only means they are compiled again.
+(`logs/`) go to the same folder, and the shader caches to `cache/`. At startup, before the game, a
+"Preparing shaders" screen makes every pipeline the game has used before, so that nothing pops in
+during play; + starts the game at once and leaves the rest to the background. A list of pipelines
+recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, for instance a PC's
+`pipeline_cache.db` (from `%APPDATA%\suitcase` on Windows, with the game closed): the recipes are the
+same on every platform. Deleting `cache/` only means the shaders are compiled again.
 
 ## Measuring speed
 
