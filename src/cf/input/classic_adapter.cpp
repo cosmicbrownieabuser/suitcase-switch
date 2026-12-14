@@ -8,7 +8,8 @@
 // 71) in d_sys.cpp) so a diagonal reads full length. The right stick moves the pointer, at the same
 // on-screen speed both ways; the pointer follows whichever of the mouse and the right stick moved last, and
 // the left stick starting to move the player, or a D-pad press, hides it, as on a Wii Remote pointed away,
-// so the game's menus take the stick and the cursor goes.
+// so the game's menus take the stick and the cursor goes. A finger on the touch screen moves the pointer (aurora
+// makes its touches the pointer, as the mouse) and, held there, is A (suitcase::wpad::touch_click).
 #include <cf/classic.h>
 
 #include <suitcase/wpad_host.hpp>
@@ -67,6 +68,8 @@ struct Channel {
   // The mouse's pointer as last seen, to tell when it moves
   bool mouseValid = false;
   float mouseX = 0, mouseY = 0;
+  // A from the touch screen, as of the last read
+  bool touchA = false;
 };
 
 std::array<Channel, WPAD_MAX_CONTROLLERS> channels;
@@ -201,6 +204,12 @@ void AdaptKpad(s32 channelId, KPADStatus* samples, s32 count) {
   // L and R running, from the newest sample (read before adapting: the Nunchuk's status shares its storage)
   channel.run = count > 0 && samples[0].dev_type == WPAD_DEV_CLASSIC &&
                 (samples[0].ex_status.cl.hold & kClassicRun) != 0 && dMenuMng_c::isFree();
+  // The touch screen's A (the first remote only), with its press and release given to every sample of the read
+  const bool touchA = channelId == 0 && suitcase::wpad::touch_click();
+  const u32 touchHold = touchA ? WPAD_BUTTON_A : 0;
+  const u32 touchTrig = touchA && !channel.touchA ? WPAD_BUTTON_A : 0;
+  const u32 touchRelease = !touchA && channel.touchA ? WPAD_BUTTON_A : 0;
+  channel.touchA = touchA;
   // Oldest first, so presses and releases follow the samples
   for (s32 i = count - 1; i >= 0; i--) {
     KPADStatus& sample = samples[i];
@@ -212,6 +221,9 @@ void AdaptKpad(s32 channelId, KPADStatus* samples, s32 count) {
       channel.buttons = 0;
       leftStick = {};
     }
+    sample.trig |= touchTrig & ~sample.hold;
+    sample.hold |= touchHold;
+    sample.release |= touchRelease & ~sample.hold;
   }
 }
 

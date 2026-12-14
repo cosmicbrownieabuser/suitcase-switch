@@ -15,6 +15,7 @@
 #include <SDL3/SDL_gamepad.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <initializer_list>
 #include <unordered_set>
 #include <vector>
@@ -30,6 +31,34 @@ using aurora::binding::PhysicalInput;
 
 PadSettings settings;
 input::LayerId layer = input::kInvalidLayerId;
+// The touch screen: the finger on it, and the tick from which it counts as A (touch_click)
+uint64_t tick = 0;
+bool touching = false;
+input::PointerId touchFinger = 0;
+uint64_t touchClickTick = 0;
+
+void track_touch(const input::InputEvent& event) {
+  if (event.source.id != input::touch_source().id) {
+    return;
+  }
+  if (event.payload.is<input::InputEvent::Cancelled>()) {
+    touching = false;
+    return;
+  }
+  const auto* pointer = event.payload.get_if<input::InputEvent::PointerChanged>();
+  if (pointer == nullptr) {
+    return;
+  }
+  using Phase = input::InputEvent::PointerChanged::Phase;
+  if (pointer->phase == Phase::Down && !touching) {
+    touching = true;
+    touchFinger = pointer->pointer;
+    // update() makes this tick + 1 before the game reads the remotes: A starts the tick after that
+    touchClickTick = tick + 2;
+  } else if ((pointer->phase == Phase::Up || pointer->phase == Phase::Cancel) && pointer->pointer == touchFinger) {
+    touching = false;
+  }
+}
 // The pads whose profile was set up this run
 std::unordered_set<input::SourceId> configured;
 
@@ -130,7 +159,11 @@ void install() {
   layer = input::register_layer({
       .label = "suitcase.cursor",
       .priority = input::kGameLayerPriority,
-      .onEvent = [](const input::InputEvent&, void*) { return input::EventResult::Pass; },
+      .onEvent =
+          [](const input::InputEvent& event, void*) {
+            track_touch(event);
+            return input::EventResult::Pass;
+          },
       .pointerMode = [](void*) { return settings.hideCursor ? input::PointerMode::Hidden : input::PointerMode::None; },
   });
 
@@ -164,6 +197,7 @@ void shutdown() {
 }
 
 void update() {
+  ++tick;
   for (const input::InputSource& source : input::sources()) {
     if (source.kind == input::InputSource::Kind::Controller && !configured.contains(source.id)) {
       configured.insert(source.id);
@@ -182,5 +216,7 @@ void set_pad_settings(const PadSettings& value) {
 }
 
 const PadSettings& pad_settings() { return settings; }
+
+bool touch_click() { return touching && tick >= touchClickTick; }
 
 } // namespace suitcase::wpad

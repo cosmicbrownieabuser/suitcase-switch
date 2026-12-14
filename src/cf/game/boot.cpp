@@ -25,6 +25,7 @@
 #include <cf/save_codec.h>
 #include <cf/frame.h>
 #include <cf/screen.h>
+#include <cf/shader_wait.h>
 #include <suitcase/wpad_host.hpp>
 
 #include <chrono>
@@ -116,6 +117,8 @@ void RunGameFrame() {
     // its Classic Controller profile first (src/cf/input/host_input.cpp).
     suitcase::wpad::update();
     aurora_wpad_update();
+    // A new scene stopped behind the black screen, waiting for its shaders (src/cf/game/shader_wait.cpp)
+    shaders::Update();
     dSys::runFrame();
 }
 

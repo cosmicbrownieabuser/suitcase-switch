@@ -22,8 +22,9 @@ Album, or without a disc image, it only says what is missing. Saves, settings an
 (`logs/`) go to the same folder, and the shader caches to `cache/`. At startup, before the game, a
 "Preparing shaders" screen makes every pipeline the game has used before, so that nothing pops in
 during play; + starts the game at once and leaves the rest to the background. When a new scene
-needs shaders that were never made, its fade-in waits behind the black screen until they are, and
-after 2 s the game shows its own waiting icon, as the Wii did while it loaded. A list of pipelines
+needs shaders that were never made, it pauses behind the black screen until they are, and after
+2 s the game shows its own waiting icon, as the Wii did while it loaded. In handheld mode the touch
+screen is the Wii Remote's pointer, and a finger held on it is A. A list of pipelines
 recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, for instance a PC's
 `pipeline_cache.db` (from `%APPDATA%\suitcase` on Windows, with the game closed): the recipes are the
 same on every platform. Deleting `cache/` only means the shaders are compiled again.
@@ -32,9 +33,10 @@ same on every platform. Deleting `cache/` only means the shaders are compiled ag
 
 Every 5 seconds the log gets a numbered `timing #n` line: frames per second, and where the main
 thread's time went (the game's own work, how much of it was on a CPU core, and its waits for the GX
-thread, the render thread and the retrace). For now the game also samples the main thread about 250
-times a second into `logs/profile-<date>-<time>.txt`, with a line at the end of each timing window
-(`source/switch_profiler.cpp`, from Alek's fork). To read it, with the ELF from the same build:
+thread, the render thread and the retrace). For now the game also samples the main thread and
+Aurora's pipeline thread about 250 times a second into `logs/profile-<date>-<time>.txt`, with a line
+at the end of each timing window (`source/switch_profiler.cpp`, from Alek's fork). To read it, with
+the ELF from the same build (`--thread c` for the pipeline thread):
 
 ```
 python platforms/switch/tools/profile_report.py <profile> --elf build/switch-release/Suitcase-RUUE01_00.elf --windows 20-40

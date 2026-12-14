@@ -7,7 +7,8 @@
   VK_NN_vi_surface swapchain. So the driver has nothing to do with GL or EGL and
   does not link them. All it provides is what SDL's own window logic needs to
   hold a window: one display, one fullscreen-only window, the dock/undock
-  switch, and the applet's request to quit.
+  switch, and the applet's request to quit. Suitcase adds the touch screen, as
+  SDL touches.
 
   Licensed like the rest of SDL (zlib).
 */
@@ -19,6 +20,7 @@
 
 #include "../SDL_sysvideo.h"
 #include "../../events/SDL_events_c.h"
+#include "../../events/SDL_touch_c.h"
 #include "../../events/SDL_windowevents_c.h"
 
 // Handheld scans out 720p, a docked console 1080p. These are the only two
@@ -50,11 +52,27 @@ static SDL_DisplayMode ModeFor(PanelSize panel)
 // How often the applet is asked whether the console was docked or undocked.
 #define DOCK_CHECK_INTERVAL_NS SDL_MS_TO_NS(500)
 
+// The touch screen: 1280 x 720 touch units, whatever the console shows. It only
+// works in handheld mode (docked, the panel is off and reports nothing).
+#define NX_TOUCH_ID 1
+#define NX_TOUCH_WIDTH 1280.0f
+#define NX_TOUCH_HEIGHT 720.0f
+#define NX_MAX_FINGERS 16
+
+typedef struct NXFinger
+{
+    bool down;
+    u32 id;      // HidTouchState.finger_id
+    float x, y;  // where SDL last saw it, 0 to 1
+} NXFinger;
+
 struct SDL_VideoData
 {
     SDL_DisplayID display;
     PanelSize shown;       // what the display currently advertises
     Uint64 next_check_ns;  // earliest time of the next dock check
+    SDL_Window *window;    // the one window, for the touches
+    NXFinger fingers[NX_MAX_FINGERS];
 };
 
 struct SDL_WindowData
@@ -74,6 +92,9 @@ static bool NXVideoInit(SDL_VideoDevice *device)
     }
     data->shown = panel;
     data->next_check_ns = SDL_GetTicksNS() + DOCK_CHECK_INTERVAL_NS;
+
+    hidInitializeTouchScreen();
+    SDL_AddTouch(NX_TOUCH_ID, SDL_TOUCH_DEVICE_DIRECT, "Touch screen");
     return true;
 }
 
@@ -98,6 +119,7 @@ static bool NXCreateWindow(SDL_VideoDevice *device, SDL_Window *window, SDL_Prop
     window->w = panel.w;
     window->h = panel.h;
 
+    device->internal->window = window;
     SDL_SetWindowFocusable(window, true);
     SDL_SetKeyboardFocus(window);
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, panel.w, panel.h);
@@ -106,7 +128,9 @@ static bool NXCreateWindow(SDL_VideoDevice *device, SDL_Window *window, SDL_Prop
 
 static void NXDestroyWindow(SDL_VideoDevice *device, SDL_Window *window)
 {
-    (void)device;
+    if (device->internal->window == window) {
+        device->internal->window = NULL;
+    }
     SDL_free(window->internal);
     window->internal = NULL;
 }
@@ -136,6 +160,61 @@ static void ApplyPanel(SDL_VideoDevice *device, PanelSize panel)
     }
 }
 
+// Touches as SDL finger events: down when a finger appears, motion while it
+// moves, up when it is gone. SDL's finger IDs start at 1 (0 is invalid).
+static void PumpTouches(SDL_VideoData *data)
+{
+    if (data->window == NULL) {
+        return;
+    }
+    HidTouchScreenState state;
+    SDL_zero(state);
+    if (hidGetTouchScreenStates(&state, 1) == 0) {
+        return;
+    }
+
+    bool seen[NX_MAX_FINGERS] = { false };
+    const int count = SDL_min((int)state.count, NX_MAX_FINGERS);
+    for (int i = 0; i < count; ++i) {
+        const HidTouchState *touch = &state.touches[i];
+        const float x = SDL_clamp((float)touch->x / NX_TOUCH_WIDTH, 0.0f, 1.0f);
+        const float y = SDL_clamp((float)touch->y / NX_TOUCH_HEIGHT, 0.0f, 1.0f);
+        int slot = -1;
+        for (int f = 0; f < NX_MAX_FINGERS; ++f) {
+            if (data->fingers[f].down && data->fingers[f].id == touch->finger_id) {
+                slot = f;
+                break;
+            }
+        }
+        if (slot < 0) {
+            for (int f = 0; f < NX_MAX_FINGERS; ++f) {
+                if (!data->fingers[f].down) {
+                    slot = f;
+                    break;
+                }
+            }
+            if (slot < 0) {
+                continue;
+            }
+            data->fingers[slot] = (NXFinger){ true, touch->finger_id, x, y };
+            SDL_SendTouch(0, NX_TOUCH_ID, (SDL_FingerID)touch->finger_id + 1, data->window, SDL_EVENT_FINGER_DOWN,
+                          x, y, 1.0f);
+        } else if (x != data->fingers[slot].x || y != data->fingers[slot].y) {
+            data->fingers[slot].x = x;
+            data->fingers[slot].y = y;
+            SDL_SendTouchMotion(0, NX_TOUCH_ID, (SDL_FingerID)touch->finger_id + 1, data->window, x, y, 1.0f);
+        }
+        seen[slot] = true;
+    }
+    for (int f = 0; f < NX_MAX_FINGERS; ++f) {
+        if (data->fingers[f].down && !seen[f]) {
+            data->fingers[f].down = false;
+            SDL_SendTouch(0, NX_TOUCH_ID, (SDL_FingerID)data->fingers[f].id + 1, data->window, SDL_EVENT_FINGER_UP,
+                          data->fingers[f].x, data->fingers[f].y, 0.0f);
+        }
+    }
+}
+
 static void NXPumpEvents(SDL_VideoDevice *device)
 {
     // The applet asks the program to leave by making this return false.
@@ -145,6 +224,7 @@ static void NXPumpEvents(SDL_VideoDevice *device)
     }
 
     SDL_VideoData *data = device->internal;
+    PumpTouches(data);
     const Uint64 now = SDL_GetTicksNS();
     if (now < data->next_check_ns) {
         return;

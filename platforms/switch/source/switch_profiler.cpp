@@ -1,4 +1,4 @@
-// A sampling profiler for the main thread, where the game runs (switch/profiler.hpp).
+// A sampling profiler for the main thread, where the game runs, and Aurora's pipeline thread (switch/profiler.hpp).
 //
 // Adapted from Alek's Ultimate NX Edition of Dusklight (src/dusk/sampler.cpp, CC0). A thread on core 2
 // pauses the main thread (svcSetThreadActivity), reads its registers (svcGetThreadContext3), follows its
@@ -11,14 +11,19 @@
 // addresses reaches main. A function that calls nothing keeps no record; its caller is in LR.
 // platforms/switch/tools/profile_report.py turns the addresses into function names with the build's ELF.
 //
+// Aurora's pipeline thread is sampled the same way once it runs (aurora_perf_pipeline_thread), so that its time
+// can be told apart too.
+//
 // The file, one line each:
 //   # ...                               the header
-//   s <pc> <lr> <return address>...     a sample, as offsets from the NRO's first byte in hex ('-' when
-//                                       the address is outside the NRO)
+//   s <pc> <lr> <return address>...     a sample of the main thread, as offsets from the NRO's first byte in hex
+//                                       ('-' when the address is outside the NRO)
+//   c <pc> <lr> <return address>...     a sample of the pipeline thread
 //   w <n>                               the end of timing window n (the log's "timing #n" line)
 #include "switch/profiler.hpp"
 #include "switch/startup.hpp"
 
+#include <aurora/perf.h>
 #include <switch.h>
 
 #include <atomic>
@@ -40,16 +45,23 @@ constexpr u64 kNroSpan = 1ull << 30;         // an address this far past the NRO
 constexpr u64 kMaxFileBytes = 160ull << 20;  // sampling stops at this size, to leave the SD card its space
 
 struct Entry {
-  bool mark;      // a window's end (pc is the window's number) rather than a sample
+  char tag;       // 'w' a window's end (pc is the window's number); 's' the main thread; 'c' the pipeline thread
   u32 depth;      // return addresses in ret
   u64 pc;
   u64 lr;
   u64 ret[kMaxFrames];
 };
 
-Handle g_target = INVALID_HANDLE;
-u64 g_stackLo = 0;
-u64 g_stackHi = 0;
+// A thread being sampled, with its stack's bounds for the frame-record walk
+struct Target {
+  Handle handle = INVALID_HANDLE;
+  char tag = 's';
+  u64 stackLo = 0;
+  u64 stackHi = 0;
+};
+
+Target g_main;
+Target g_pipeline{.tag = 'c'};
 u64 g_base = 0;
 Thread g_thread;
 bool g_running = false;
@@ -59,26 +71,26 @@ std::atomic<bool> g_stop{false};
 std::atomic<u32> g_window{0};
 Entry g_batch[kBatchRoom];
 
-// A frame record has to lie inside the main thread's stack, with room for its two words
-bool in_stack(u64 fp) {
-  return (fp & 0x7) == 0 && fp >= g_stackLo && fp < g_stackHi && g_stackHi - fp >= 16;
+// A frame record has to lie inside the thread's stack, with room for its two words
+bool in_stack(const Target& t, u64 fp) {
+  return (fp & 0x7) == 0 && fp >= t.stackLo && fp < t.stackHi && t.stackHi - fp >= 16;
 }
 
-// Between the two svcSetThreadActivity calls the main thread is stopped: only system calls and plain loads
-// from its stack happen there
-bool take_sample(Entry& e) {
-  if (R_FAILED(svcSetThreadActivity(g_target, ThreadActivity_Paused))) {
+// Between the two svcSetThreadActivity calls the thread is stopped: only system calls and plain loads from its
+// stack happen there
+bool take_sample(Target& t, Entry& e) {
+  if (R_FAILED(svcSetThreadActivity(t.handle, ThreadActivity_Paused))) {
     return false;
   }
   ThreadContext ctx;
-  const Result rc = svcGetThreadContext3(&ctx, g_target);
+  const Result rc = svcGetThreadContext3(&ctx, t.handle);
   if (R_SUCCEEDED(rc)) {
-    e.mark = false;
+    e.tag = t.tag;
     e.pc = ctx.pc.x;
     e.lr = ctx.lr;
     e.depth = 0;
     u64 fp = ctx.fp;
-    while (e.depth < kMaxFrames && in_stack(fp)) {
+    while (e.depth < kMaxFrames && t.stackHi != 0 && in_stack(t, fp)) {
       const u64* record = reinterpret_cast<const u64*>(fp);
       e.ret[e.depth++] = record[1];
       const u64 next = record[0];
@@ -88,7 +100,16 @@ bool take_sample(Entry& e) {
       fp = next;
     }
   }
-  svcSetThreadActivity(g_target, ThreadActivity_Runnable);
+  svcSetThreadActivity(t.handle, ThreadActivity_Runnable);
+  if (R_SUCCEEDED(rc) && t.stackHi == 0) {
+    // A thread found while running: its stack, from its SP (outside the pause), for the next samples
+    MemoryInfo info{};
+    u32 pageInfo = 0;
+    if (R_SUCCEEDED(svcQueryMemory(&info, &pageInfo, ctx.sp))) {
+      t.stackLo = info.addr;
+      t.stackHi = info.addr + info.size;
+    }
+  }
   return R_SUCCEEDED(rc);
 }
 
@@ -119,12 +140,11 @@ void write_batch(size_t count) {
   for (size_t i = 0; i < count; ++i) {
     const Entry& e = g_batch[i];
     char* p = line;
-    if (e.mark) {
-      *p++ = 'w';
+    *p++ = e.tag;
+    if (e.tag == 'w') {
       *p++ = ' ';
       p = put_hex(p, e.pc);
     } else {
-      *p++ = 's';
       p = put_address(p, e.pc);
       p = put_address(p, e.lr);
       for (u32 f = 0; f < e.depth; ++f) {
@@ -146,10 +166,17 @@ void sampler_main(void*) {
     const u32 window = g_window.load(std::memory_order_acquire);
     while (seenWindow != window && count < kBatchRoom) {
       Entry& e = g_batch[count++];
-      e.mark = true;
+      e.tag = 'w';
       e.pc = ++seenWindow;
     }
-    if (count < kBatchRoom && take_sample(g_batch[count])) {
+    if (count < kBatchRoom && take_sample(g_main, g_batch[count])) {
+      ++count;
+    }
+    // The pipeline thread, once it runs (and again if it is ever started anew)
+    if (const Handle pipeline = aurora_perf_pipeline_thread(); pipeline != g_pipeline.handle) {
+      g_pipeline = Target{.handle = pipeline, .tag = 'c'};
+    }
+    if (g_pipeline.handle != 0 && count < kBatchRoom && take_sample(g_pipeline, g_batch[count])) {
       ++count;
     }
     if (count >= kBatch) {
@@ -186,9 +213,7 @@ std::string start_sampler(std::string* why) {
     *why = "could not find the main thread's stack";
     return {};
   }
-  g_stackLo = info.addr;
-  g_stackHi = info.addr + info.size;
-  g_target = envGetMainThreadHandle();
+  g_main = Target{.handle = envGetMainThreadHandle(), .tag = 's', .stackLo = info.addr, .stackHi = info.addr + info.size};
   g_base = reinterpret_cast<u64>(_start);
 
   char name[64];
@@ -204,9 +229,10 @@ std::string start_sampler(std::string* why) {
   }
   std::setvbuf(g_file, nullptr, _IOFBF, 64 * 1024);
   std::fprintf(g_file,
-               "# suitcase sampler 1: the main thread every %llu ms, offsets from the NRO's first byte\n"
+               "# suitcase sampler 2: the main and pipeline threads every %llu ms, offsets from the NRO's first byte\n"
                "# start_sampler at %llx (to check that the ELF is this build's)\n"
-               "# s <pc> <lr> <return addresses...> | w <n>: the end of timing window n\n",
+               "# s <pc> <lr> <return addresses...>: the main thread | c ...: the pipeline thread | w <n>: the end "
+               "of timing window n\n",
                static_cast<unsigned long long>(kIntervalNs / 1'000'000),
                static_cast<unsigned long long>(reinterpret_cast<u64>(&start_sampler) - g_base));
   std::fflush(g_file);

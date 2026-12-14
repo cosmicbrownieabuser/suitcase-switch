@@ -8,9 +8,9 @@
 # audio driver, described below):
 #
 #   video     devkitPro's driver draws through EGL/OpenGL ES, which Dawn does not
-#             use, and it also feeds touch, mouse and keyboard into SDL's event
-#             queue, which would duplicate the touch bridge in src/dusk. Ours is a
-#             window with no GL (platforms/switch/sdl/src/video/switch).
+#             use, and it also feeds a mouse and keyboard into SDL's event queue.
+#             Ours is a window with no GL that feeds only the touch screen
+#             (platforms/switch/sdl/src/video/switch).
 #   joystick  devkitPro's driver exposes eight pads at once; the game reads
 #             player one, so ours exposes the merged "default" pad
 #             (platforms/switch/sdl/src/joystick/switch).

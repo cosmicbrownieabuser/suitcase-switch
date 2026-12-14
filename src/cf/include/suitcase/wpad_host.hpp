@@ -39,4 +39,8 @@ struct StickReading {
 
 StickReading left_stick_reading();
 
+// A finger on the touch screen (handheld Switch) is the Wii Remote's pointer, through aurora's touch events;
+// held there, it is also A, from the tick after it touched down, so that the pointer is in place first
+bool touch_click();
+
 } // namespace suitcase::wpad

@@ -228,6 +228,8 @@ bool PrepareShaders() {
         return true;
     }
     Log.info("preparing {} pipelines before the game starts", total);
+    // Nothing else runs: the pipeline thread may use every core's spare time
+    aurora_set_pipeline_boost(true);
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
     bool plusWasHeld = PlusHeld();
@@ -276,6 +278,7 @@ bool PrepareShaders() {
         ImGui::End();
         aurora_end_frame();
     }
+    aurora_set_pipeline_boost(false);
     const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
     const uint32_t left = std::min(stats->queuedPipelines, total);
     Log.info("prepared {} of {} pipelines in {:.1f} s{}", total - left, total, seconds,

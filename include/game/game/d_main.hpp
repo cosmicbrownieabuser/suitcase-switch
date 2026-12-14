@@ -15,6 +15,9 @@ enum StopReason_e {
     STOP_REASON_CAUTION = 0x2,  // d_caution's window
     STOP_REASON_WIFI_ERR = 0x4, // d_wifi_err's window
     STOP_REASON_PERF = 0x8,     // dScene_c::checkPerf
+#if TARGET_PC
+    STOP_REASON_PC_SHADERS = 0x10, // PC: a new scene waiting for its shaders (src/cf/game/shader_wait.cpp)
+#endif
 };
 
 BOOL isStopped(u32 mask); // 800CDD2C: any reason of mask is set

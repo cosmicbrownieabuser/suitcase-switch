@@ -87,4 +87,21 @@ set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 FetchContent_MakeAvailable(SDL)
 set(CMAKE_DISABLE_PRECOMPILE_HEADERS OFF)
 
+# Suitcase: the overlay is also applied at every configure, and editing it makes the build configure again.
+# FetchContent runs PATCH_COMMAND when it populates SDL, so an SDL tree populated before an edit kept the old
+# drivers. The script is safe to run again, and copies keep the overlay's timestamps, so SDL only recompiles
+# what changed.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_dusk_sdl_overlay_files})
+FetchContent_GetProperties(SDL SOURCE_DIR _dusk_sdl_source)
+if(_dusk_sdl_source)
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} "-DSDL_SOURCE_DIR=${_dusk_sdl_source}" "-DOVERLAY_DIR=${_dusk_sdl_overlay}"
+            -P "${CMAKE_CURRENT_LIST_DIR}/SwitchSdlOverlay.cmake"
+    RESULT_VARIABLE _dusk_sdl_overlay_result)
+  if(NOT _dusk_sdl_overlay_result EQUAL 0)
+    message(FATAL_ERROR "suitcase: applying the SDL overlay failed (${_dusk_sdl_overlay_result})")
+  endif()
+endif()
+unset(_dusk_sdl_source)
+
 unset(_dusk_patches)

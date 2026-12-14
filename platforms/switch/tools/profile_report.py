@@ -4,6 +4,7 @@ function names, with the ELF of the same build.
 
     profile_report.py PROFILE --elf Suitcase-RUUE01_00.elf [--nm aarch64-none-elf-nm] [--windows 20-40,52]
     profile_report.py PROFILE --symbols nm.txt ...
+    profile_report.py PROFILE --elf ... --thread c     (Aurora's pipeline thread instead of the main thread)
 
 --windows picks the timing windows to count (the numbers of the log's "timing #n" lines); without it,
 every sample counts. Prints, as shares of the samples:
@@ -55,8 +56,9 @@ def parse_windows(text):
     return chosen
 
 
-def read_profile(lines):
-    """-> (anchor offset or None, [(window, pc, lr, [return addresses])]). '-' (outside the NRO) is None."""
+def read_profile(lines, thread="s"):
+    """-> (anchor offset or None, [(window, pc, lr, [return addresses])]) for one thread ('s' the main thread,
+    'c' the pipeline thread). '-' (outside the NRO) is None."""
     anchor = None
     samples = []
     window = 1
@@ -72,7 +74,7 @@ def read_profile(lines):
         if parts[0] == "w" and len(parts) == 2:
             window = int(parts[1], 16) + 1
             continue
-        if parts[0] != "s" or len(parts) < 3:
+        if parts[0] != thread or len(parts) < 3:
             continue
         values = [None if p == "-" else int(p, 16) for p in parts[1:]]
         samples.append((window, values[0], values[1], values[2:]))
@@ -137,8 +139,8 @@ def report(samples, sym, top, depth, out):
     def pct(c):
         return f"{100.0 * c / n:6.2f}%"
 
-    print(f"{n} samples (about {n * 4 / 1000:.0f} s of the main thread)", file=out)
-    print(f"\n== self: where the main thread was (top {top}) ==", file=out)
+    print(f"{n} samples (about {n * 4 / 1000:.0f} s of the thread)", file=out)
+    print(f"\n== self: where the thread was (top {top}) ==", file=out)
     for name, c in self_count.most_common(top):
         print(f"{pct(c)}  {short(name)}", file=out)
     print(f"\n== inclusive: the function or something it called (top {top}) ==", file=out)
@@ -168,6 +170,7 @@ def main(argv=None):
     ap.add_argument("--nm", default=None)
     ap.add_argument("--symbols", help="a saved 'nm -C -n --defined-only' listing instead of --elf")
     ap.add_argument("--windows", help="timing windows to count, e.g. 20-40,52")
+    ap.add_argument("--thread", choices=("s", "c"), default="s", help="s: the main thread, c: the pipeline thread")
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--depth", type=int, default=4)
     a = ap.parse_args(argv)
@@ -181,7 +184,7 @@ def main(argv=None):
     else:
         ap.error("--elf or --symbols")
     with open(a.profile, encoding="utf-8", errors="replace") as f:
-        anchor, samples = read_profile(f)
+        anchor, samples = read_profile(f, a.thread)
     sym = Symbolizer(addrs, names)
     if anchor is not None and not sym(anchor).startswith("suitcase::sw::start_sampler"):
         print(f"warning: start_sampler is not at {anchor:x} in this ELF ({sym(anchor)}): "
