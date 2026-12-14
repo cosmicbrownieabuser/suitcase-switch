@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <chrono>
 #include "switch/disc_scan.hpp" // platforms/switch
+#include "switch/disc_stats.hpp" // platforms/switch
 #include "switch/profiler.hpp"  // platforms/switch
 #endif
 #endif
@@ -156,14 +157,21 @@ public:
         // Pipelines made in the window (a new one is drawn only once it exists: what pops in) and still waiting
         const AuroraStats* stats = aurora_get_stats();
         const uint32_t created = stats->createdPipelines;
+        // The window's disc reads and pipeline making, in total: they come in bursts
+        const suitcase::sw::DiscStats disc = suitcase::sw::take_disc_stats();
+        const auto totalMs = [](uint64_t ns) { return static_cast<double>(ns) / 1e6; };
         ++m_window;
         Log.info("timing #{} over {:.0f} s: {:.1f} fps, {:.1f} ticks/s | ms per frame: main thread {:.1f} (working "
                  "{:.1f}, on a CPU core {:.1f}; waiting for GX {:.1f}, for a frame slot {:.1f}, for the retrace "
-                 "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f} | pipelines made {}, waiting {}",
+                 "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f} | pipelines made {}, waiting {}, "
+                 "{:.0f} ms making them | disc {} reads, {:.2f} MiB in {:.0f} ms ({:.0f} on a CPU core; {:.2f} MiB "
+                 "from the SD card in {:.0f} ms)",
                  m_window, seconds, frames / seconds, m_ticks / seconds, mainMs,
                  std::max(0.0, mainMs - gxWait - slotWait - retraceWait), cpuMs, gxWait, slotWait, retraceWait,
                  perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)),
-                 created - m_created, stats->queuedPipelines);
+                 created - m_created, stats->queuedPipelines, totalMs(counters.compileBusyNs), disc.reads,
+                 static_cast<double>(disc.bytes) / (1024.0 * 1024.0), totalMs(disc.readNs), totalMs(disc.cpuNs),
+                 static_cast<double>(disc.fileBytes) / (1024.0 * 1024.0), totalMs(disc.fileNs));
         m_created = created;
         suitcase::sw::mark_sampler_window(m_window);
         m_windowStart = now;
@@ -181,6 +189,14 @@ private:
     uint32_t m_window = 0;
     uint64_t m_cpuNs = suitcase::sw::thread_cpu_ns();
     uint32_t m_created = aurora_get_stats()->createdPipelines;
+
+public:
+    FrameTiming() {
+        // What was counted before the first window (startup, preparing shaders) is left out of it
+        aurora_perf_take(nullptr);
+        (void)cf::sdk::TakeRetraceWaitNs();
+        (void)suitcase::sw::take_disc_stats();
+    }
 };
 
 // True while + is held on a controller that Aurora has opened

@@ -35,9 +35,13 @@
 #include <nod.h>
 
 #include "switch/disc_container.hpp"
+#include "switch/disc_stats.hpp"
+#include "switch/profiler.hpp"
 #include "switch/wii_crypto.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -250,6 +254,32 @@ NodBlob blob(const std::vector<uint8_t>& v) {
 
 }  // namespace
 
+namespace {
+// For the timing log (switch/disc_stats.hpp)
+std::atomic<uint64_t> g_reads{0};
+std::atomic<uint64_t> g_bytes{0};
+std::atomic<uint64_t> g_readNs{0};
+std::atomic<uint64_t> g_cpuNs{0};
+std::atomic<uint64_t> g_fileBytes{0};
+std::atomic<uint64_t> g_fileNs{0};
+
+uint64_t elapsed_ns(std::chrono::steady_clock::time_point since) {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since).count());
+}
+} // namespace
+
+suitcase::sw::DiscStats suitcase::sw::take_disc_stats() {
+    DiscStats stats;
+    stats.reads = g_reads.exchange(0, std::memory_order_relaxed);
+    stats.bytes = g_bytes.exchange(0, std::memory_order_relaxed);
+    stats.readNs = g_readNs.exchange(0, std::memory_order_relaxed);
+    stats.cpuNs = g_cpuNs.exchange(0, std::memory_order_relaxed);
+    stats.fileBytes = g_fileBytes.exchange(0, std::memory_order_relaxed);
+    stats.fileNs = g_fileNs.exchange(0, std::memory_order_relaxed);
+    return stats;
+}
+
 extern "C" {
 
 const char* nod_error_message(void) {
@@ -268,7 +298,13 @@ NodResult nod_disc_open_stream(const NodDiscStream* stream, const NodDiscOptions
     raw.user = disc.get();
     raw.read_at = [](void* user, uint64_t offset, void* out, size_t length) -> int64_t {
         const auto& s = static_cast<Disc*>(user)->stream;
-        return s.read_at(s.user_data, offset, out, length);
+        const auto start = std::chrono::steady_clock::now();
+        const int64_t got = s.read_at(s.user_data, offset, out, length);
+        g_fileNs.fetch_add(elapsed_ns(start), std::memory_order_relaxed);
+        if (got > 0) {
+            g_fileBytes.fetch_add(static_cast<uint64_t>(got), std::memory_order_relaxed);
+        }
+        return got;
     };
     raw.length = [](void* user) -> uint64_t {
         const auto& s = static_cast<Disc*>(user)->stream;
@@ -443,8 +479,14 @@ int64_t nod_read(NodHandle* handle, uint8_t* buf, size_t len) {
         return 0;  // EOF, not an error
     }
     const int64_t want = std::min<int64_t>(static_cast<int64_t>(len), limit - handle->file.pos);
+    const auto start = std::chrono::steady_clock::now();
+    const uint64_t cpuStart = suitcase::sw::thread_cpu_ns();
     const int64_t got = d.read_at(buf, static_cast<size_t>(want), base + handle->file.pos, whole);
+    g_cpuNs.fetch_add(suitcase::sw::thread_cpu_ns() - cpuStart, std::memory_order_relaxed);
+    g_readNs.fetch_add(elapsed_ns(start), std::memory_order_relaxed);
+    g_reads.fetch_add(1, std::memory_order_relaxed);
     if (got > 0) {
+        g_bytes.fetch_add(static_cast<uint64_t>(got), std::memory_order_relaxed);
         handle->file.pos += got;
     }
     return got;
