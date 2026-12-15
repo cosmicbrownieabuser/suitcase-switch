@@ -39,6 +39,24 @@ recorded elsewhere can be put next to the saves as `initial_pipeline_cache.db`, 
 same on every platform. Put in `romfs/` instead, the list is built into the NRO, so a fresh install
 prepares it at its first launch (`romfs/README.md`). Deleting `cache/` only means the shaders are compiled again.
 
+## Other versions of the game
+
+Each build runs one version of the game, chosen by `CF_VERSION` (`RUUE01_00` by default; the others are
+listed in the top-level README). A build looks in `sdmc:/switch/suitcase/` for a disc image of exactly its
+version, game ID and disc revision; given another version's disc it says which one it found. The homebrew
+menu shows the version under the title. For a European disc, build a second tree for its revision (the
+disc's revision is in the "Not used" line of the log, or on the message):
+
+```powershell
+cmake --preset switch-release -B build\switch-RUUP01_01 -DCF_VERSION=RUUP01_01
+ninja -C build\switch-RUUP01_01
+```
+
+The first build of a new tree takes as long as the first build did. A European build starts in the
+Switch's system language when the game has it (English, French, German, Italian, Spanish, Dutch), and in
+English otherwise. Saves go to that version's own folder (`nand/title/00010000/52555550/` for RUUP01), and
+the shader caches and `keys.bin` are shared. Only `RUUE01_00` has been played through on a Switch so far.
+
 ## Measuring speed
 
 Every 5 seconds the log gets a numbered `timing #n` line: frames per second, and where the main

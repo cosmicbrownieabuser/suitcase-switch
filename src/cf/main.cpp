@@ -94,21 +94,31 @@ WindowIcon LoadWindowIcon() {
 
 #if CF_BUILD_GAME && defined(__SWITCH__)
 // The console has no command line: the disc image is the first one in the data folder
-// (sdmc:/switch/suitcase) with this version's game ID. Empty when there is none.
-std::string FindSwitchDiscImage() {
+// (sdmc:/switch/suitcase) of this build's version: its game ID and its disc revision (a build runs one
+// version's code, and another revision's disc does not match it). Empty when there is none; `seen` then
+// lists the versions that were there, for the message.
+std::string FindSwitchDiscImage(std::string& seen) {
     namespace disc = suitcase::sw::disc;
     disc::ScanOptions options;
     options.directories.emplace_back(suitcase::sw::kDataRoot);
     const disc::ScanResult result = disc::scan(options);
     for (const disc::Candidate& candidate : result.candidates) {
-        if (candidate.header.status == disc::HeaderStatus::Ok && candidate.header.game_id == CF_GAME_ID) {
+        if (candidate.header.status == disc::HeaderStatus::Ok && candidate.header.game_id == CF_GAME_ID &&
+            candidate.header.revision == CF_DISC_REVISION) {
             return candidate.path;
         }
     }
     for (const disc::Candidate& candidate : result.candidates) {
-        Log.warn("Not used: {} ({})", candidate.path,
-                 candidate.header.status == disc::HeaderStatus::Ok ? candidate.header.game_id
-                                                                     : disc::status_label(candidate.header.status));
+        if (candidate.header.status != disc::HeaderStatus::Ok) {
+            Log.warn("Not used: {} ({})", candidate.path, disc::status_label(candidate.header.status));
+            continue;
+        }
+        const std::string version = fmt::format("{} Rev {}", candidate.header.game_id, candidate.header.revision);
+        Log.warn("Not used: {} ({}; this build is for {} Rev {})", candidate.path, version, CF_GAME_ID,
+                 CF_DISC_REVISION);
+        if (seen.find(version) == std::string::npos) {
+            seen += (seen.empty() ? "" : ", ") + version;
+        }
     }
     return {};
 }
@@ -333,15 +343,23 @@ int main(int argc, char* argv[]) {
 #endif
 #if CF_BUILD_GAME && defined(__SWITCH__)
     // Looked for before Aurora starts, so a missing disc can still be explained on the text screen
-    const std::string discImage = FindSwitchDiscImage();
+    std::string seenVersions;
+    const std::string discImage = FindSwitchDiscImage(seenVersions);
     if (discImage.empty()) {
-        Log.error("No disc image of {} in {}", CF_GAME_ID, suitcase::sw::kDataRoot);
+        Log.error("No disc image of {} Rev {} in {}", CF_GAME_ID, CF_DISC_REVISION, suitcase::sw::kDataRoot);
         borealis::log::shutdown();
-        suitcase::sw::show_message("Suitcase could not find its disc image.\n"
-                                   "\n"
-                                   "Put your own copy of the game (" CF_GAME_ID ", as .iso or .rvz)\n"
-                                   "in sdmc:/switch/suitcase/, with your Wii's keys.bin\n"
-                                   "next to it.");
+        const std::string found =
+            seenVersions.empty() ? std::string()
+                                 : "\nFound " + seenVersions +
+                                       ": each version of the game\nneeds the build of Suitcase made for it.\n";
+        const std::string message =
+            fmt::format("Suitcase could not find its disc image.\n"
+                        "\n"
+                        "This build is for {} Rev {}. Put your own copy of\n"
+                        "the game (as .iso or .rvz) in sdmc:/switch/suitcase/,\n"
+                        "with your Wii's keys.bin next to it.\n{}",
+                        CF_GAME_ID, CF_DISC_REVISION, found);
+        suitcase::sw::show_message(message.c_str());
         return 0;
     }
 #endif

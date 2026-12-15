@@ -161,11 +161,12 @@ target_compile_definitions(suitcase PRIVATE CF_PLATFORM_SWITCH=1)
 
 # --- The NRO --------------------------------------------------------------------
 # The NACP's author field is what HOME shows under the title (at most 64 bytes).
+# The version line says which game version the build is for (one NRO per version), e.g. "0.1.0 RUUP01 Rev 1".
 nx_generate_nacp(
   OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/suitcase.nacp"
   NAME "Suitcase"
   AUTHOR "Suitcase contributors"
-  VERSION "${PROJECT_VERSION}")
+  VERSION "${PROJECT_VERSION} ${CF_GAME_ID} Rev ${CF_DISC_REVISION}")
 # The NRO's romfs: a list of pipelines for Aurora to prepare at the first launch, if one is put in
 # romfs/initial_pipeline_cache.db (a pipeline_cache.db from a console or a PC that has played the game; see
 # README.md). Copied into the build folder, so that nothing else in romfs/ goes into the NRO.

@@ -13,6 +13,10 @@
 
 #include <game_version.h>
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -48,11 +52,47 @@ u32 SCCheckStatus(void) {
     return SC_STATUS_OK;
 }
 
+#if defined(__SWITCH__) && (VERSION == VERSION_RUUP01_00 || VERSION == VERSION_RUUP01_01)
+// The console's system language, as a Wii reports its own: the European game has English, French,
+// German, Italian, Spanish and Dutch, and handles each (d_region); others start in English
+static u8 SwitchLanguage() {
+    if (R_FAILED(setInitialize())) {
+        return SC_LANG_ENGLISH;
+    }
+    u64 code = 0;
+    SetLanguage language = SetLanguage_ENGB;
+    const bool ok = R_SUCCEEDED(setGetSystemLanguage(&code)) && R_SUCCEEDED(setMakeLanguage(code, &language));
+    setExit();
+    if (!ok) {
+        return SC_LANG_ENGLISH;
+    }
+    switch (language) {
+    case SetLanguage_DE:
+        return SC_LANG_GERMAN;
+    case SetLanguage_FR:
+    case SetLanguage_FRCA:
+        return SC_LANG_FRENCH;
+    case SetLanguage_ES:
+    case SetLanguage_ES419:
+        return SC_LANG_SPANISH;
+    case SetLanguage_IT:
+        return SC_LANG_ITALIAN;
+    case SetLanguage_NL:
+        return SC_LANG_DUTCH;
+    default:
+        return SC_LANG_ENGLISH;
+    }
+}
+#endif
+
 u8 SCGetLanguage(void) {
 #if VERSION == VERSION_RUUJ01_01 || VERSION == VERSION_RUUJ01_02
     return SC_LANG_JAPANESE;
 #elif VERSION == VERSION_RUUK01_01
     return SC_LANG_KOREAN;
+#elif defined(__SWITCH__) && (VERSION == VERSION_RUUP01_00 || VERSION == VERSION_RUUP01_01)
+    static const u8 language = SwitchLanguage();
+    return language;
 #else
     // PAL also starts in English until the language picker exists
     return SC_LANG_ENGLISH;
