@@ -12,6 +12,26 @@ include(${CMAKE_SOURCE_DIR}/extern/aurora/cmake/AuroraDependencyVersions.cmake)
 
 set(_dusk_patches "${CMAKE_CURRENT_LIST_DIR}/../platforms/switch/patches")
 
+# encounter/dawn applies its own Abseil patch for Horizon with whatever `patch` this configure's PATH has, and
+# stops ("DAWN_PLATFORM_SWITCH requires patch to apply ...") when there is none: a Developer Command Prompt or
+# PowerShell has none of its own. GNU patch comes with devkitPro's msys2 and with Git for Windows; the folder of
+# the one found goes on the end of PATH for the rest of the configure, so nothing already on it is shadowed.
+if(CMAKE_HOST_WIN32)
+  find_program(_dusk_dawn_patch NAMES patch
+    HINTS "$ENV{DEVKITPRO}/msys2/usr/bin" "C:/devkitPro/msys2/usr/bin" "C:/Program Files/Git/usr/bin")
+  if(_dusk_dawn_patch)
+    get_filename_component(_dusk_patch_dir "${_dusk_dawn_patch}" DIRECTORY)
+    string(REPLACE "/" "\\" _dusk_patch_dir "${_dusk_patch_dir}")
+    string(FIND "$ENV{PATH}" "${_dusk_patch_dir}" _dusk_patch_on_path)
+    if(_dusk_patch_on_path EQUAL -1)
+      set(ENV{PATH} "$ENV{PATH};${_dusk_patch_dir}")
+    endif()
+  else()
+    message(WARNING "No GNU patch found (devkitPro's msys2 and Git for Windows both have one): Dawn will not "
+                    "be able to apply its Abseil patch for the Switch.")
+  endif()
+endif()
+
 # --- Dawn ---------------------------------------------------------------------
 # Vulkan is the only backend the console has.
 set(DAWN_ENABLE_VULKAN ON CACHE BOOL "" FORCE)
