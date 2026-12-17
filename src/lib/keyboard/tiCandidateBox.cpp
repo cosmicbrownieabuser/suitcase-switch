@@ -219,6 +219,10 @@ void Base::setCommandReceiver(textinput::CommandReceiver *receiver) {
 
 void Base::updateCandidate(CandidateBoxCaller::Candidates *candidates) {
 #if VERSION == VERSION_RUUK01_01
+#if TARGET_PC
+    // The Korean caller keeps no list of its own and passes NULL (src/cf/game/textinput_kor.cpp).
+    if (candidates != NULL && mpCandidates != NULL && candidates != mpCandidates)
+#endif
     memcpy(mpCandidates, candidates, sizeof(*mpCandidates));
 #else
     memcpy(&mCandidates, candidates, sizeof(mCandidates));
@@ -274,6 +278,14 @@ void LayoutByNW4R::create(MEMAllocator *allocator) {
 
     mTextArea.Create(this);
 #if VERSION == VERSION_RUUK01_01
+#if TARGET_PC
+    // The decomp does not allocate the Korean box's list yet; the text area reads it from here on.
+    if (mpCandidates == NULL) {
+        mpCandidates = static_cast<CandidateBoxCaller::Candidates *>(
+            MEMAllocFromAllocator(allocator, sizeof(CandidateBoxCaller::Candidates)));
+        memset(mpCandidates, 0, sizeof(CandidateBoxCaller::Candidates));
+    }
+#endif
     mTextArea.SetCandidates(mpCandidates);
 #else
     mTextArea.SetCandidates(&mCandidates);
