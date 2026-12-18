@@ -29,6 +29,16 @@
 #endif
 #endif
 
+// The Korean keyboard needs per-language tables the decomp does not have yet (the Korean key layout,
+// its sign and keypad sets, its button labels), so with them the keyboard reads a missing table and
+// crashes as it opens. On PC the Korean build sets the keyboard up the way the other versions do on a
+// Korean Wii: the English layout, without word prediction.
+#if VERSION == VERSION_RUUK01_01 && !TARGET_PC
+#define KBD_KOREAN_SETUP 1
+#else
+#define KBD_KOREAN_SETUP 0
+#endif
+
 namespace dKbd {
 
 #define THREAD_STACK_SIZE 0x2800
@@ -445,7 +455,7 @@ BOOL Mng_c::init(int mode) {
 void Mng_c::setup(int mode) {
     switch (mode) {
     case SETUP_MODE_0:
-#if VERSION == VERSION_RUUK01_01
+#if KBD_KOREAN_SETUP
         mpManager->configPredictWithoutLineFeed();
 #else
         mpManager->configNormalWithoutLineFeedWithSign();
@@ -460,7 +470,7 @@ void Mng_c::setup(int mode) {
     mpManager->reflectSaveData();
     mpManager->getCellPhoneKeyboard()->setPredictLanguageButton(false);
     mpManager->getPCKeyboard()->setPredictLanguageButton(false);
-#if VERSION == VERSION_RUUK01_01
+#if KBD_KOREAN_SETUP
     mpManager->getCandidateBox();
 #else
     mpManager->getCandidateBox()->setActive(false);
@@ -492,7 +502,7 @@ void Mng_c::initManager() {
         mpManager->setDestination(textinput::DST_EU);
         break;
     case CONSOLE_REGION_KR:
-#if VERSION == VERSION_RUUK01_01
+#if KBD_KOREAN_SETUP
         mpManager->setDestination(textinput::DST_KR);
 #else
         mpManager->setDestination(textinput::DST_US);
@@ -528,7 +538,7 @@ void Mng_c::initManager() {
         mpManager->setLanguage(textinput::DE);
         break;
     case LANGUAGE_KR:
-#if VERSION == VERSION_RUUK01_01
+#if KBD_KOREAN_SETUP
         mpManager->setLanguage(textinput::KR);
         mpManager->enableKSXFilter(true);
 #else
@@ -547,7 +557,7 @@ void Mng_c::initManager() {
 void Mng_c::createDirect() {
     createManager();
     mpManager->create(NULL);
-#if VERSION == VERSION_RUUK01_01
+#if KBD_KOREAN_SETUP
     mpManager->setDestination(textinput::DST_KR);
     mpManager->setLanguage(textinput::KR);
     mpManager->setAspectRatio(SCGetAspectRatio() != SC_ASPECT_RATIO_16x9);
