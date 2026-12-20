@@ -18,10 +18,29 @@ static const u16 sFromMsgIds[MAIL_FROM_NUM] = {
 };
 
 // 805EF570..805F0F18: text scratch words, constructed by the __sinit (801191E0).
+#if TARGET_PC
+// On PC these four sit back to back, and the first bytes of each are its vtable pointer. A two-byte
+// write just past the end of sMenuWord's text landed on sFooterWord's vtable pointer, and the next
+// letter the game wrote (the shop's mail on a day change) called through it and crashed. Each word
+// gets spare room after it, so a write past the end lands there instead of in the next word.
+template <class T> struct GuardedWord {
+    T word;
+    wchar16_t guard[8];
+};
+static GuardedWord<dLetter::Word_c> sHeaderWordStore;
+static GuardedWord<dLetter::Word_c> sBodyWordStore;
+static GuardedWord<dLetter::Word_c> sFooterWordStore;
+static GuardedWord<m2d::stringWord_c> sMenuWordStore;
+#define sHeaderWord (sHeaderWordStore.word)
+#define sBodyWord (sBodyWordStore.word)
+#define sFooterWord (sFooterWordStore.word)
+#define sMenuWord (sMenuWordStore.word)
+#else
 static dLetter::Word_c sHeaderWord;
 static dLetter::Word_c sBodyWord;
 static dLetter::Word_c sFooterWord;
 static m2d::stringWord_c sMenuWord;
+#endif
 
 // 80117400
 dMail_c::dMail_c() {}
