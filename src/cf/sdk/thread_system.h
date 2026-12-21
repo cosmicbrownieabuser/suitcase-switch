@@ -13,7 +13,9 @@
 #include <dolphin/os.h>
 
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
+#include <vector>
 
 namespace cf {
 namespace sdk {
@@ -43,6 +45,32 @@ void ThreadCancelPoint();
 // Leaves the game (os_rvl.cpp ExitGame): throws ExitRequested (shutdown.h) on the main thread, ends a
 // game thread, and blocks a host thread until the host loop ends the game
 [[noreturn]] void RequestExit();
+
+// What the game threads are doing, for the stall report (src/cf/main.cpp)
+enum WaitKind {
+    WAIT_NONE,
+    WAIT_SLEEP,     // OSSleepThread on a thread queue
+    WAIT_MESSAGE,   // a message queue, to send or receive
+    WAIT_SCHEDULER, // OSJoinThread, OSLockMutex, a suspend
+    WAIT_COND,      // OSWaitCond
+};
+const char* WaitKindName(int kind);
+
+struct GameThreadInfo {
+    const void* thread = nullptr; // its OSThread
+    const void* entry = nullptr;  // the function OSCreateThread was given
+    uint32_t hostHandle = 0;      // the console's handle for its host thread (0 off the console)
+    int priority = 0;
+    int state = 0;                // OS_THREAD_STATE_*
+    int waitKind = WAIT_NONE;
+    const void* waitOn = nullptr; // the thread queue or condition it waits on
+    double waitSeconds = 0.0;     // how long it has been waiting
+};
+std::vector<GameThreadInfo> DescribeGameThreads();
+
+// The calling game thread starts or stops waiting (nothing on other threads)
+void NoteWaitBegin(int kind, const void* on);
+void NoteWaitEnd();
 
 } // namespace sdk
 } // namespace cf

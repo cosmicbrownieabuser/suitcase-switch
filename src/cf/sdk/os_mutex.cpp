@@ -154,9 +154,11 @@ void OSWaitCond(OSCond* cond, OSMutex* mutex) {
         }
         cf::sdk::EnqueueWaitingThread(&cond->queue, currentThread);
         cv->notify_all();
+        cf::sdk::NoteWaitBegin(cf::sdk::WAIT_COND, cond);
         cv->wait(lock, [currentThread] {
             return currentThread->state != OS_THREAD_STATE_WAITING || cf::sdk::IsThreadCanceled();
         });
+        cf::sdk::NoteWaitEnd();
         if (currentThread->state == OS_THREAD_STATE_WAITING) {
             cf::sdk::DequeueWaitingThread(&cond->queue, currentThread);
         }

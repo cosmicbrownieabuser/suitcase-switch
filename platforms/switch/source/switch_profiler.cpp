@@ -256,6 +256,35 @@ std::string start_sampler(std::string* why) {
   return path;
 }
 
+// For the stall report (src/cf/main.cpp): any thread's stack, once, as a profile line's addresses
+std::string thread_stack_line(uint32_t handle) {
+  if (!envIsSyscallHinted(0x32) || !envIsSyscallHinted(0x33)) {
+    return " (the console does not allow reading threads here)";
+  }
+  if (g_base == 0) {
+    g_base = reinterpret_cast<u64>(_start);
+  }
+  Target t{.handle = handle, .tag = 't'};
+  Entry e{};
+  // The first look finds the stack's bounds (from its SP); the second walks it
+  if (!take_sample(t, e) || (t.stackHi != 0 && !take_sample(t, e))) {
+    return " (could not read it)";
+  }
+  char line[24 + 18 * (kMaxFrames + 2)];
+  char* p = put_address(line, e.pc);
+  p = put_address(p, e.lr);
+  for (u32 i = 0; i < e.depth; ++i) {
+    p = put_address(p, e.ret[i]);
+  }
+  return std::string(line, p);
+}
+
+uint64_t nro_offset(const void* address) {
+  const u64 base = reinterpret_cast<u64>(_start);
+  const u64 a = reinterpret_cast<u64>(address);
+  return a >= base && a - base < kNroSpan ? a - base : 0;
+}
+
 void mark_sampler_window(uint32_t window) {
   g_window.store(window, std::memory_order_release);
 }

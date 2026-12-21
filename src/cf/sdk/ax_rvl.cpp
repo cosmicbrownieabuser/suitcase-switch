@@ -600,8 +600,12 @@ void LogVoiceStart(int v, const AXVPB& vpb, const AXPB& pb) {
 }
 
 // One AX frame; out (FRAME_SAMPLES interleaved stereo samples) may be null
+// Audio frames run so far, for the stall report (src/cf/main.cpp): stops counting if the audio stalls
+std::atomic<uint64_t> sFramesRun{0};
+
 void RunFrame(s16* out) {
     cf::sdk::InterruptLockScope lock;
+    sFramesRun.fetch_add(1, std::memory_order_relaxed);
 
     std::memset(sMain, 0, sizeof(sMain));
     std::memset(sAux, 0, sizeof(sAux));
@@ -712,6 +716,10 @@ namespace audio {
 void SetVolume(float volume) {
     sHostVolume.store(static_cast<s32>(std::clamp(volume, 0.0f, 1.0f) * AX_MAX_VOLUME + 0.5f),
                       std::memory_order_relaxed);
+}
+
+uint64_t FramesRun() {
+    return sFramesRun.load(std::memory_order_relaxed);
 }
 
 } // namespace audio

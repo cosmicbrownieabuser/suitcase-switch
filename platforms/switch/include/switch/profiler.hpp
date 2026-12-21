@@ -25,4 +25,11 @@ void stop_sampler();
 // The CPU time the calling thread has had so far, on every core, in nanoseconds.
 uint64_t thread_cpu_ns();
 
+// One look at another thread's stack (pausing it for a moment), as " <pc> <lr> <return addresses...>" in
+// the profile's offsets from the NRO's start, for the stall report
+std::string thread_stack_line(uint32_t handle);
+
+// An address as an offset from the NRO's start (0 if it is not in it)
+uint64_t nro_offset(const void* address);
+
 } // namespace suitcase::sw

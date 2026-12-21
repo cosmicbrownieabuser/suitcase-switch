@@ -40,6 +40,7 @@
 #include "switch/wii_crypto.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -267,6 +268,36 @@ uint64_t elapsed_ns(std::chrono::steady_clock::time_point since) {
     return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since).count());
 }
+
+// The reads going on now, so the log can tell a read that never finishes from no read at all
+struct InFlight {
+    std::mutex mutex;
+    std::array<std::chrono::steady_clock::time_point, 16> starts{};
+    std::array<bool, 16> used{};
+    uint32_t untracked = 0; // more at once than there are slots
+
+    int begin(std::chrono::steady_clock::time_point start) {
+        std::lock_guard lock(mutex);
+        for (size_t i = 0; i < used.size(); ++i) {
+            if (!used[i]) {
+                used[i] = true;
+                starts[i] = start;
+                return static_cast<int>(i);
+            }
+        }
+        ++untracked;
+        return -1;
+    }
+    void end(int slot) {
+        std::lock_guard lock(mutex);
+        if (slot >= 0) {
+            used[static_cast<size_t>(slot)] = false;
+        } else if (untracked > 0) {
+            --untracked;
+        }
+    }
+};
+InFlight g_inFlight;
 } // namespace
 
 suitcase::sw::DiscStats suitcase::sw::take_disc_stats() {
@@ -277,6 +308,19 @@ suitcase::sw::DiscStats suitcase::sw::take_disc_stats() {
     stats.cpuNs = g_cpuNs.exchange(0, std::memory_order_relaxed);
     stats.fileBytes = g_fileBytes.exchange(0, std::memory_order_relaxed);
     stats.fileNs = g_fileNs.exchange(0, std::memory_order_relaxed);
+    {
+        std::lock_guard lock(g_inFlight.mutex);
+        const auto now = std::chrono::steady_clock::now();
+        stats.inFlight = g_inFlight.untracked;
+        for (size_t i = 0; i < g_inFlight.used.size(); ++i) {
+            if (g_inFlight.used[i]) {
+                ++stats.inFlight;
+                const auto ns = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(now - g_inFlight.starts[i]).count());
+                stats.oldestInFlightNs = std::max(stats.oldestInFlightNs, ns);
+            }
+        }
+    }
     return stats;
 }
 
@@ -480,8 +524,10 @@ int64_t nod_read(NodHandle* handle, uint8_t* buf, size_t len) {
     }
     const int64_t want = std::min<int64_t>(static_cast<int64_t>(len), limit - handle->file.pos);
     const auto start = std::chrono::steady_clock::now();
+    const int slot = g_inFlight.begin(start);
     const uint64_t cpuStart = suitcase::sw::thread_cpu_ns();
     const int64_t got = d.read_at(buf, static_cast<size_t>(want), base + handle->file.pos, whole);
+    g_inFlight.end(slot);
     g_cpuNs.fetch_add(suitcase::sw::thread_cpu_ns() - cpuStart, std::memory_order_relaxed);
     g_readNs.fetch_add(elapsed_ns(start), std::memory_order_relaxed);
     g_reads.fetch_add(1, std::memory_order_relaxed);

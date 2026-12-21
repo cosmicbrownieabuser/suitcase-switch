@@ -36,6 +36,9 @@
 #include "switch/disc_scan.hpp" // platforms/switch
 #include "switch/disc_stats.hpp" // platforms/switch
 #include "switch/profiler.hpp"  // platforms/switch
+#include <cf/audio.h>
+#include <malloc.h>
+#include "sdk/thread_system.h"
 #endif
 #endif
 
@@ -172,19 +175,33 @@ public:
         // The window's disc reads and pipeline making, in total: they come in bursts
         const suitcase::sw::DiscStats disc = suitcase::sw::take_disc_stats();
         const auto totalMs = [](uint64_t ns) { return static_cast<double>(ns) / 1e6; };
+        // What a freeze needs told apart: memory, whether the audio still runs, a read that never ends
+        const struct mallinfo heap = mallinfo();
+        const uint64_t audioFrames = cf::audio::FramesRun();
+        const double gxBusy = perFrame(static_cast<double>(counters.gxBusyNs));
         ++m_window;
         Log.info("timing #{} over {:.0f} s: {:.1f} fps, {:.1f} ticks/s | ms per frame: main thread {:.1f} (working "
                  "{:.1f}, on a CPU core {:.1f}; waiting for GX {:.1f}, for a frame slot {:.1f}, for the retrace "
                  "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f} | pipelines made {}, waiting {}, "
                  "{:.0f} ms making them, draws left out {} | disc {} reads, {:.2f} MiB in {:.0f} ms ({:.0f} on a CPU core; {:.2f} MiB "
-                 "from the SD card in {:.0f} ms)",
+                 "from the SD card in {:.0f} ms; {} in progress, the oldest for {:.0f} ms) | heap in use {:.1f} MiB "
+                 "| audio frames {}",
                  m_window, seconds, frames / seconds, m_ticks / seconds, mainMs,
                  std::max(0.0, mainMs - gxWait - slotWait - retraceWait), cpuMs, gxWait, slotWait, retraceWait,
                  perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)),
                  created - m_created, stats->queuedPipelines, totalMs(counters.compileBusyNs), skipped - m_skipped,
                  disc.reads,
                  static_cast<double>(disc.bytes) / (1024.0 * 1024.0), totalMs(disc.readNs), totalMs(disc.cpuNs),
-                 static_cast<double>(disc.fileBytes) / (1024.0 * 1024.0), totalMs(disc.fileNs));
+                 static_cast<double>(disc.fileBytes) / (1024.0 * 1024.0), totalMs(disc.fileNs), disc.inFlight,
+                 totalMs(disc.oldestInFlightNs), static_cast<double>(heap.uordblks) / (1024.0 * 1024.0),
+                 audioFrames - m_audioFrames);
+        // A stall: two windows in a row (10 s) in which the game drew almost nothing, outside the shader
+        // wait. Reported when found and again 30 s on, so what has not moved shows.
+        m_quietWindows = gxBusy < 0.5 && cf::shaders::WaitSeconds() < 0.0 ? m_quietWindows + 1 : 0;
+        if (m_quietWindows == 2 || m_quietWindows == 8) {
+            report_stall(disc, audioFrames - m_audioFrames);
+        }
+        m_audioFrames = audioFrames;
         m_created = created;
         m_skipped = skipped;
         suitcase::sw::mark_sampler_window(m_window);
@@ -204,6 +221,28 @@ private:
     uint64_t m_cpuNs = suitcase::sw::thread_cpu_ns();
     uint32_t m_created = aurora_get_stats()->createdPipelines;
     uint32_t m_skipped = aurora_skipped_draws();
+    uint64_t m_audioFrames = cf::audio::FramesRun();
+    uint32_t m_quietWindows = 0;
+
+    // Every game thread: what it waits on, for how long, and where it is (offsets as in the profile)
+    void report_stall(const suitcase::sw::DiscStats& disc, uint64_t audioFrames) {
+        Log.warn("stall: the game has drawn almost nothing for {} s (not the shader wait) | disc reads in progress "
+                 "{}, the oldest for {:.1f} s | audio frames in the last window {} | game threads:",
+                 m_quietWindows * 5, disc.inFlight, static_cast<double>(disc.oldestInFlightNs) / 1e9, audioFrames);
+        for (const cf::sdk::GameThreadInfo& t : cf::sdk::DescribeGameThreads()) {
+            const std::string stack = t.hostHandle != 0 ? suitcase::sw::thread_stack_line(t.hostHandle)
+                                                        : std::string(" (no handle)");
+            if (t.waitKind != cf::sdk::WAIT_NONE) {
+                Log.warn("stall:   thread {} entry {:x} priority {} state {} | waiting in {} on {} for {:.1f} s | "
+                         "stack{}",
+                         t.thread, suitcase::sw::nro_offset(t.entry), t.priority, t.state,
+                         cf::sdk::WaitKindName(t.waitKind), t.waitOn, t.waitSeconds, stack);
+            } else {
+                Log.warn("stall:   thread {} entry {:x} priority {} state {} | not waiting | stack{}", t.thread,
+                         suitcase::sw::nro_offset(t.entry), t.priority, t.state, stack);
+            }
+        }
+    }
 
 public:
     FrameTiming() {

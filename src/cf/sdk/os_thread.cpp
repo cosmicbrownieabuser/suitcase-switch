@@ -27,6 +27,10 @@
 #include <borealis/log_c.h>
 
 #include "interrupt_lock.h"
+
+#ifdef __SWITCH__
+extern "C" uint32_t threadGetCurHandle(void); // libnx (switch/kernel/thread.h)
+#endif
 #include "shutdown.h"
 #include "thread_system.h"
 
@@ -51,6 +55,12 @@ struct PCThreadData {
     bool started   = false;
     bool suspended = false;
     bool finished  = false; // ThreadEntryWrapper is done with the OSThread
+
+    // For the stall report (DescribeGameThreads): its host thread, and what it waits on and since when
+    std::atomic<uint32_t> hostHandle{0};
+    std::atomic<int> waitKind{0};
+    std::atomic<const void*> waitOn{nullptr};
+    std::atomic<int64_t> waitSinceNs{0};
 };
 
 struct ThreadSystem {
@@ -99,6 +109,8 @@ bool sStragglers = false;
 std::atomic<bool> sExitRequested{false};
 
 thread_local OSThread* tls_currentThread = nullptr;
+// The calling game thread's PCThreadData (null on other threads)
+thread_local PCThreadData* tls_data = nullptr;
 // Started by OSResumeThread (not the main thread or a host thread of the SDK layer or aurora)
 thread_local bool tls_gameThread = false;
 // The OSThread of a host thread that is not a game thread (the audio device, alarms, DVD, NAND)
@@ -110,6 +122,12 @@ u8        sDefaultStackEnd = OS_THREAD_STACK_MAGIC;
 bool      sThreadInitDone = false;
 
 thread_local int sInterruptLockCount = 0;
+
+int64_t SteadyNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 
 std::atomic<s32> sSchedulerSuspendCount{0};
 std::atomic<s32> sActiveThreadCount{0};
@@ -129,6 +147,10 @@ void InitThreadFields(OSThread* thread, OSPriority priority, u16 attr) {
 void ThreadEntryWrapper(OSThread* thread, PCThreadData* data) {
     tls_currentThread = thread;
     tls_gameThread = true;
+    tls_data = data;
+#ifdef __SWITCH__
+    data->hostHandle.store(threadGetCurHandle(), std::memory_order_relaxed);
+#endif
 
     OSClearContext(&thread->context);
     OSSetCurrentContext(&thread->context);
@@ -166,7 +188,9 @@ void SchedulerWait(ThreadSystem* sys, Done done) {
     {
         cf::sdk::InterruptUnlockScope unlocked;
         std::unique_lock lock(sys->schedMutex);
+        cf::sdk::NoteWaitBegin(cf::sdk::WAIT_SCHEDULER, nullptr);
         sys->schedCv.wait(lock, [&] { return done() || cf::sdk::IsThreadCanceled(); });
+        cf::sdk::NoteWaitEnd();
     }
     cf::sdk::ThreadCancelPoint();
 }
@@ -226,7 +250,9 @@ bool SleepLocked(std::unique_lock<std::mutex>& lock, OSThreadQueue* queue) {
     ThreadSystem* sys = GetSystem();
     OSThread* current = OSGetCurrentThread();
     EnqueueWaitingThread(queue, current);
+    NoteWaitBegin(WAIT_MESSAGE, queue);
     sys->schedCv.wait(lock, [current] { return current->state != OS_THREAD_STATE_WAITING || IsThreadCanceled(); });
+    NoteWaitEnd();
     if (current->state == OS_THREAD_STATE_WAITING) {
         DequeueWaitingThread(queue, current);
         return false;
@@ -249,6 +275,59 @@ void WakeupLocked(OSThreadQueue* queue) {
 
 bool IsThreadCanceled() {
     return tls_gameThread && sCanceling.load();
+}
+
+void NoteWaitBegin(int kind, const void* on) {
+    if (PCThreadData* data = tls_data) {
+        data->waitOn.store(on, std::memory_order_relaxed);
+        data->waitSinceNs.store(SteadyNs(), std::memory_order_relaxed);
+        data->waitKind.store(kind, std::memory_order_release);
+    }
+}
+
+void NoteWaitEnd() {
+    if (PCThreadData* data = tls_data) {
+        data->waitKind.store(WAIT_NONE, std::memory_order_release);
+    }
+}
+
+const char* WaitKindName(int kind) {
+    switch (kind) {
+    case WAIT_SLEEP: return "OSSleepThread";
+    case WAIT_MESSAGE: return "a message queue";
+    case WAIT_SCHEDULER: return "a join, mutex or suspend";
+    case WAIT_COND: return "OSWaitCond";
+    default: return "nothing";
+    }
+}
+
+std::vector<GameThreadInfo> DescribeGameThreads() {
+    std::vector<GameThreadInfo> out;
+    ThreadSystem* sys = GetSystem();
+    if (sys == nullptr) {
+        return out;
+    }
+    const int64_t now = SteadyNs();
+    std::lock_guard mapLock(sys->mapMutex);
+    out.reserve(sys->threads.size());
+    for (const auto& [thread, data] : sys->threads) {
+        if (!data->started || data->finished) {
+            continue;
+        }
+        GameThreadInfo info;
+        info.thread = thread;
+        info.entry = reinterpret_cast<const void*>(data->func);
+        info.hostHandle = data->hostHandle.load(std::memory_order_relaxed);
+        info.priority = thread->priority;
+        info.state = thread->state;
+        info.waitKind = data->waitKind.load(std::memory_order_acquire);
+        if (info.waitKind != WAIT_NONE) {
+            info.waitOn = data->waitOn.load(std::memory_order_relaxed);
+            info.waitSeconds = static_cast<double>(now - data->waitSinceNs.load(std::memory_order_relaxed)) / 1e9;
+        }
+        out.push_back(info);
+    }
+    return out;
 }
 
 void ThreadCancelPoint() {
@@ -552,18 +631,28 @@ void OSSleepThread(OSThreadQueue* queue) {
         return;
     }
 
-    // Not with the interrupt lock held while waiting (a wakeup in between is seen by the predicate)
+    // The caller checked its condition with the interrupt lock held, and whoever makes it true takes
+    // that lock before calling OSWakeupThread (nw4r snd's TaskManager, ut::DvdLockedFileStream,
+    // EGG::AsyncDisplay). So the thread joins the queue before it lets go of the interrupt lock: let go
+    // first, and a wakeup could come in between, find the queue empty, and leave the thread asleep for
+    // good with its work waiting (the game froze at scene changes). The interrupt lock comes before the
+    // scheduler mutex, so taking the mutex with it held is the right order; it is taken back only
+    // after the mutex is let go.
+    int interruptHolds;
     {
-        cf::sdk::InterruptUnlockScope unlocked;
         std::unique_lock lock(sys->schedMutex);
         cf::sdk::EnqueueWaitingThread(queue, currentThread);
+        interruptHolds = cf::sdk::InterruptLockReleaseAll();
+        cf::sdk::NoteWaitBegin(cf::sdk::WAIT_SLEEP, queue);
         sys->schedCv.wait(lock, [currentThread] {
             return currentThread->state != OS_THREAD_STATE_WAITING || cf::sdk::IsThreadCanceled();
         });
+        cf::sdk::NoteWaitEnd();
         if (currentThread->state == OS_THREAD_STATE_WAITING) {
             cf::sdk::DequeueWaitingThread(queue, currentThread);
         }
     }
+    cf::sdk::InterruptLockReacquire(interruptHolds);
     cf::sdk::ThreadCancelPoint();
 }
 
