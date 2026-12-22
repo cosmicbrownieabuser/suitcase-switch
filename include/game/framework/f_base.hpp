@@ -14,7 +14,8 @@
 #define ACTOR_PARAM_GEN(cls, name, value) ((value & ((1 << (cls::PARAM_##name & 0xff)) - 1)) << (cls::PARAM_##name >> 8))
 
 /// @brief The base class for all scenes, actors and various other processes.
-/// @ingroup framework
+/// @ingroup framework
+
 // A base's parameter as the construction functions take it: pointer-wide on PC (fBase_c::mParamPtr)
 #if TARGET_PC
 typedef uintptr_t fBaseParam;
@@ -317,4 +318,7 @@ private:
     friend class fManager_c;
     friend class fLiNdBaLink_c;
     friend class fTrMgBa_c;
+#if TARGET_PC
+    friend struct CfStallReport; // src/cf/game/stall_report.cpp
+#endif
 };

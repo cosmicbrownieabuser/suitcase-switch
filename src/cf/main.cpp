@@ -202,6 +202,14 @@ public:
         if (m_quietWindows == 2 || m_quietWindows == 8) {
             report_stall(disc, audioFrames - m_audioFrames);
         }
+        // After the second report: unstick a scene change held up by a process nothing will delete
+        if (m_quietWindows == 8) {
+            std::vector<std::string> lines;
+            cf::game::RecoverStall(lines);
+            for (const std::string& line : lines) {
+                Log.warn("stall: {}", line);
+            }
+        }
         m_audioFrames = audioFrames;
         m_created = created;
         m_skipped = skipped;

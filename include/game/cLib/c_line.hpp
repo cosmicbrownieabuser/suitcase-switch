@@ -14,6 +14,9 @@ public:
 protected:
     cLineNd_c *mpPrev; ///< The previous node.
     cLineNd_c *mpNext; ///< The next node.
+#if TARGET_PC
+    friend struct CfStallReport; // src/cf/game/stall_report.cpp
+#endif
 
     friend class cLineMg_c;
 };

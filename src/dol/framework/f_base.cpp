@@ -2,6 +2,14 @@
 #include <game/mLib/m_heap.hpp>
 #include <string.h>
 #include <constants/sjis_constants.h>
+#if TARGET_PC
+#include <cf/stall.h>
+// Each base's lifecycle steps, for the stall report (src/cf/game/stall_report.cpp)
+#define CF_TRACE(event, extra) cf::game::TraceBase((event), this, mProfName, mUniqueID, fManager_c::m_nowLoopProc, \
+                                                   mLifecycleState, mDeleteRequested, mDeferExecute, mDeferRetryCreate, (extra))
+#else
+#define CF_TRACE(event, extra)
+#endif
 
 fBaseID_e fBase_c::m_rootUniqueID = BASE_ID_FIRST;
 ProfileName fBase_c::m_tmpCtProfName;
@@ -32,6 +40,14 @@ fBase_c::fBase_c() :
 
     // Add the base to the connect and search trees
     fManager_c::m_connectManage.addTreeNode(&mMng.mConnectNode, m_tmpCtConnectParent);
+#if TARGET_PC
+    {
+        const fBase_c *parent = m_tmpCtConnectParent != nullptr ? m_tmpCtConnectParent->mpOwner : nullptr;
+        // The other fields are set further on: none of them yet
+        cf::game::TraceBase(cf::game::TRACE_CONSTRUCT, this, mProfName, mUniqueID, fManager_c::m_nowLoopProc, 0, false,
+                            false, false, parent != nullptr ? static_cast<u32>(parent->mUniqueID) : 0xFFFFFFFFu);
+    }
+#endif
     int idx = mMng.getSearchTableNum();
     fManager_c::m_searchManage[idx].addTopLineNode(&mMng.mSearchNode);
 
@@ -89,6 +105,7 @@ int fBase_c::commonPack(int (fBase_c::*doFunc)(), int (fBase_c::*preFunc)(), voi
 }
 
 void fBase_c::postCreate(MAIN_STATE_e state) {
+    CF_TRACE(cf::game::TRACE_CREATE_RESULT, static_cast<u32>(state));
 
     // Creation successful, remove the base from the creation list
     if (state == SUCCESS) {
@@ -132,6 +149,7 @@ int fBase_c::preDelete() {
 
 void fBase_c::postDelete(MAIN_STATE_e state) {
     if (state == SUCCESS) {
+        CF_TRACE(cf::game::TRACE_DELETED, 0);
         // Remove from all manager lists
         fManager_c::m_connectManage.removeTreeNode(&mMng.mConnectNode);
         fManager_c::m_searchManage[mMng.getSearchTableNum()].removeLineNode(&mMng.mSearchNode);
@@ -182,6 +200,7 @@ int fBase_c::drawPack() {
 
 int fBase_c::connectProc() {
     if (mDeleteRequested) {
+        CF_TRACE(cf::game::TRACE_TO_DELETE_LIST, 0);
         mDeleteRequested = false;
 
         // Move the base from its current manager lists to the delete list
@@ -242,10 +261,12 @@ int fBase_c::connectProc() {
         // Process deferred operation scheduling requests
         } else if (mLifecycleState != DELETING) {
             if (mDeferRetryCreate) {
+                CF_TRACE(cf::game::TRACE_RETRY_CREATE, 0);
                 mDeferRetryCreate = false;
                 fManager_c::m_createManage.addLastLineNode(&mMng.mMainNode);
 
             } else if (mDeferExecute) {
+                CF_TRACE(cf::game::TRACE_START_EXECUTE, 0);
                 mDeferExecute = false;
                 fManager_c::m_executeManage.insertLineNodePriority(&mMng.mMainNode);
                 fManager_c::m_drawManage.insertLineNodePriority(&mMng.mDrawNode);
@@ -258,6 +279,7 @@ int fBase_c::connectProc() {
 }
 
 void fBase_c::deleteRequest() {
+    CF_TRACE(cf::game::TRACE_DELETE_REQUEST, 0);
     // Check that deletion hasn't already been requested
     if (!mDeleteRequested && mLifecycleState != DELETING) {
         mDeleteRequested = true;
@@ -438,6 +460,7 @@ void fBase_c::runCreate() {
     // If the create operation has not yet been completed, reschedule it for the next tick
     // Since operations cannot be scheduled while the corresponding process is running, defer
     // it to the connect operation
+    CF_TRACE(cf::game::TRACE_RUN_CREATE, 0);
     if (!mDeleteRequested && !mDeferExecute && mLifecycleState == CREATING) {
         if (fManager_c::m_nowLoopProc == fManager_c::CREATE) {
             mDeferRetryCreate = true;

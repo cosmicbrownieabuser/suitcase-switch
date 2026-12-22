@@ -54,6 +54,18 @@
   draw lists (profile/id, whether deletion was requested, first child), and the archive and command
   heaps (also on every timing line). That should name the base that never deletes.
 
+- **The third freeze named it.** The scene (`S_STAGE` 1/1156) waited on `STR_MANAGER` 291/1181,
+  which waited on `BALLOON_MNG` 288/1182, which waited on a `BALLOON` (289/1261, a speech balloon made
+  later, during the visit). That balloon was in the connect tree but on no list (delete, create,
+  execute or draw), so nothing would ever delete it, and every parent above it waited forever. It
+  fits the tester's reports: each freeze was leaving somewhere with dialogue (the museum, a shop,
+  the save screen, a house).
+- **Next build:**
+  - The stall report shows the orphan's lifecycle state, its flags and node links, and a trace of
+    its lifecycle steps (from a ring kept by `fBase_c`) to find the path that loses it.
+  - After the second report it puts the orphan up for deletion, so the scene change can finish
+    (`cf::game::RecoverStall`).
+
 ## Korean build (RUUK01_01): experimental
 
 - **Keyboard:** opens with the English layout and no word suggestions (13dc054). The decomp's
