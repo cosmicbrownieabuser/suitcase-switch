@@ -83,6 +83,14 @@ if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
     # pointer casts and signed overflow that wraps
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-strict-aliasing>
             $<$<COMPILE_LANGUAGE:C,CXX>:-fwrapv>)
+    # The game's allocators zero memory for constructors that leave fields unset (fBase_c's, and the
+    # static buffers of the balloon, UFO, fish, insects and furniture). GCC counts stores made before a
+    # constructor as dead and drops the zeroing once the constructor is inlined: a reused buffer then
+    # keeps the last object's fields (the second present balloon started out DELETING and froze
+    # the next scene change). Keep them, as the Wii's compiler did
+    if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-lifetime-dse>)
+    endif ()
     # Bit-fields laid out as MSVC does, which the PC layouts of the game's file and save structs were
     # written against (a field of a different type starts a new unit; GCC and Clang pack across)
     if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$")

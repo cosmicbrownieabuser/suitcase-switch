@@ -76,6 +76,14 @@
   a balloon at every new minute in town (while none is out). Each balloon sent is logged
   (`cf::balloon`).
 
+- **Cause found (balloon test, 2026-12-22):** five freezes, one after each balloon but the first.
+  The trace shows the balloon's lifecycle state was already `DELETING` when its create finished, so
+  `connectProc` never started it (it was never drawn) and `deleteRequest` ignored it. devkitA64's
+  GCC had dropped the `memset` in `daBalloon_c::operator new` (lifetime dead-store elimination, once
+  the constructor was inlined; the ELF's `daBalloon_c_classInit` has no memset), so each balloon
+  kept the last one's fields. **Fix:** `-fno-lifetime-dse` for GCC (CMakeLists.txt), which also
+  covers the other zeroing allocators. The 40 s recovery rescued every freeze in the test.
+
 ## Korean build (RUUK01_01): experimental
 
 - **Keyboard:** opens with the English layout and no word suggestions (13dc054). The decomp's

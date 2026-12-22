@@ -34,7 +34,7 @@ const char* EventName(int event) {
     switch (event) {
     case cf::game::TRACE_CONSTRUCT: return "made (parent id)";
     case cf::game::TRACE_RUN_CREATE: return "first create done";
-    case cf::game::TRACE_CREATE_RESULT: return "create result (0 ok, 1 error, 2 waiting, 3 canceled)";
+    case cf::game::TRACE_CREATE_RESULT: return "create result (0 canceled, 1 error, 2 done, 3 waiting)";
     case cf::game::TRACE_RETRY_CREATE: return "create retry queued";
     case cf::game::TRACE_START_EXECUTE: return "deferred start";
     case cf::game::TRACE_DELETE_REQUEST: return "delete requested";
