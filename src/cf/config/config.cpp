@@ -25,6 +25,8 @@ borealis::config::Var<bool> resettiDisabled{"game.resettiDisabled", false};
 borealis::config::Var<bool> skipSplashScreens{"game.skipSplashScreens", true};
 borealis::config::Var<float> grassDeteriorationScale{"game.grass.detScale", 1.0f};
 borealis::config::Var<float> grassRestorationScale{"game.grass.restScale", 1.0f};
+// For testing: a present balloon at the start of every minute in town, while none is out
+borealis::config::Var<bool> balloonTest{"game.debug.balloonTest", false};
 
 bool IsResettiDisabled() {
     return resettiDisabled;
@@ -40,6 +42,15 @@ float GetGrassDeteriorationScale() {
 
 float GetGrassRestorationScale() {
     return grassRestorationScale;
+}
+
+bool BalloonTest() {
+    return balloonTest;
+}
+
+void NoteBalloonSent(bool test) {
+    constexpr borealis::Log BalloonLog{"cf::balloon"};
+    BalloonLog.info("a present balloon was sent{}", test ? " (game.debug.balloonTest)" : "");
 }
 
 }
@@ -118,6 +129,10 @@ void Load(const char* userPath) {
     input::hideCursor.on_change([] { input::ApplyPadSettings(); }).release();
     input::motionPointer.on_change([] { input::ApplyPadSettings(); }).release();
     input::ApplyPadSettings();
+
+    if (game::balloonTest) {
+        Log.warn("game.debug.balloonTest is on: a present balloon every minute in town");
+    }
 
     // The game reads it once, at boot: later changes apply at the next start
     screen::SetWidescreen(graphics::widescreen);

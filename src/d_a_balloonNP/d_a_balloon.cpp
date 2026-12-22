@@ -23,6 +23,9 @@
 #include <game/sLib/s_lib.hpp>
 #include <game/snd/snd_id.hpp>
 #include <cstring>
+#if TARGET_PC
+#include <cf/game_config.h>
+#endif
 
 // Debug parameters of the balloons' sway (the HIO tool's values).
 class dBalloonMng_HIO_c {
@@ -128,6 +131,19 @@ void dBalloonMng_c::calc() {
             PRIVATE_FLAG0_PART_TIME_JOB)) {
         return;
     }
+#if TARGET_PC
+    // Test option: one at every new minute, without the odds (normal balloon, never the golden one)
+    if (cf::config::game::BalloonTest()) {
+        if (!updateMinute(min)) {
+            return;
+        }
+        mColor = cM::rndRange(0, 8);
+        dActor_c::construct(fProf::BALLOON, this, 0, nullptr, nullptr);
+        mSent = 1;
+        cf::config::game::NoteBalloonSent(true);
+        return;
+    }
+#endif
     if (!updateMinute(min) && !l_HIO.mForceSpawn) {
         return;
     }
@@ -145,6 +161,9 @@ void dBalloonMng_c::calc() {
         dActor_c::construct(fProf::BALLOON, this, 0, nullptr, nullptr);
         mSent = 1;
         mChance = 0.125f;
+#if TARGET_PC
+        cf::config::game::NoteBalloonSent(false);
+#endif
     } else {
         mChance += 0.125f;
     }

@@ -66,6 +66,16 @@
   - After the second report it puts the orphan up for deletion, so the scene change can finish
     (`cf::game::RecoverStall`).
 
+- **Correction: `BALLOON` is the present balloon** that drifts over town (`d_a_balloonNP`), not a
+  speech balloon. `BALLOON_MNG` exists only in town scenes; it checks at each minute ending in 4 and
+  sends one by chance (12.5% to 87.5% at first, rising 12.5% per miss, rerolled whenever town is
+  re-entered). So the freeze needs a balloon out while the player leaves town (a door or saving).
+  The balloon lives in one static buffer (`l_balloonBuf`, its `operator delete` does nothing), so a
+  dead balloon still reads as one: the orphan may be a deleted balloon its manager still links to.
+- **To reproduce:** set `"game.debug.balloonTest": true` in `sdmc:/switch/suitcase/config.json` for
+  a balloon at every new minute in town (while none is out). Each balloon sent is logged
+  (`cf::balloon`).
+
 ## Korean build (RUUK01_01): experimental
 
 - **Keyboard:** opens with the English layout and no word suggestions (13dc054). The decomp's
