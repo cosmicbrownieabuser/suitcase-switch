@@ -97,4 +97,7 @@ private:
     static LOOP_PROC_e m_nowLoopProc;
 
     friend class fBase_c;
+#if TARGET_PC
+    friend struct CfStallReport; // src/cf/game/stall_report.cpp
+#endif
 };

@@ -21,7 +21,7 @@
 - **Who it hits:** anyone who plays past the first day. The alpha (v0.1.0) has this bug, and
   nobody had reported it yet.
 
-### Freeze at scene changes after 15-30 minutes (fix in testing)
+### Freeze at scene changes after 15-30 minutes (still open)
 
 - **Symptom:** the screen stays black at a scene change (a house, the museum, a shop, the save
   screen) and HOME still works. Both the Korean and English builds do it.
@@ -37,6 +37,22 @@
   - A `stall:` report goes to the log when the game draws almost nothing for 10 s outside the shader
     wait (and again 30 s later). It lists every game thread: what it waits on, for how long, and
     its stack, using the same offsets as the profile.
+
+- **After the `OSSleepThread` fix it still froze** (about 30 minutes in, leaving a house). The stall
+  report showed:
+  - The three game threads were idle and waiting normally: nw4r snd's two threads and the `mDvd`
+    command thread. No disc read was in progress.
+  - Heap use was flat (1064 to 1118 MiB over the session, rising only at loads), so this is not a
+    leak in the port's own memory.
+  - The audio engine kept running.
+  - The profile showed the main loop running only `fManager_c`'s lists, almost empty: execute and
+    draw nearly nothing, and the delete list retrying `fBase_c::deletePack` -> `preDelete`, which
+    returns NOT_READY while a base still has a child. The old scene was never fully deleted, so the
+    next one was never created.
+- **Next:** the stall report now also lists the scene state (`m_nextScene`, `m_sceneCreated`,
+  `m_nowScene`), the stop flags and dMain stop reasons, every base in the delete, create, execute and
+  draw lists (profile/id, whether deletion was requested, first child), and the archive and command
+  heaps (also on every timing line). That should name the base that never deletes.
 
 ## Korean build (RUUK01_01): experimental
 

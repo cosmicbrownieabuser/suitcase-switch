@@ -37,6 +37,7 @@
 #include "switch/disc_stats.hpp" // platforms/switch
 #include "switch/profiler.hpp"  // platforms/switch
 #include <cf/audio.h>
+#include <cf/stall.h>
 #include <malloc.h>
 #include "sdk/thread_system.h"
 #endif
@@ -185,7 +186,7 @@ public:
                  "{:.1f}) | GX thread busy {:.1f} | render thread busy {:.1f} | pipelines made {}, waiting {}, "
                  "{:.0f} ms making them, draws left out {} | disc {} reads, {:.2f} MiB in {:.0f} ms ({:.0f} on a CPU core; {:.2f} MiB "
                  "from the SD card in {:.0f} ms; {} in progress, the oldest for {:.0f} ms) | heap in use {:.1f} MiB "
-                 "| audio frames {}",
+                 "| audio frames {} | {}",
                  m_window, seconds, frames / seconds, m_ticks / seconds, mainMs,
                  std::max(0.0, mainMs - gxWait - slotWait - retraceWait), cpuMs, gxWait, slotWait, retraceWait,
                  perFrame(static_cast<double>(counters.gxBusyNs)), perFrame(static_cast<double>(counters.renderBusyNs)),
@@ -194,7 +195,7 @@ public:
                  static_cast<double>(disc.bytes) / (1024.0 * 1024.0), totalMs(disc.readNs), totalMs(disc.cpuNs),
                  static_cast<double>(disc.fileBytes) / (1024.0 * 1024.0), totalMs(disc.fileNs), disc.inFlight,
                  totalMs(disc.oldestInFlightNs), static_cast<double>(heap.uordblks) / (1024.0 * 1024.0),
-                 audioFrames - m_audioFrames);
+                 audioFrames - m_audioFrames, cf::game::HeapSummary());
         // A stall: two windows in a row (10 s) in which the game drew almost nothing, outside the shader
         // wait. Reported when found and again 30 s on, so what has not moved shows.
         m_quietWindows = gxBusy < 0.5 && cf::shaders::WaitSeconds() < 0.0 ? m_quietWindows + 1 : 0;
@@ -241,6 +242,9 @@ private:
                 Log.warn("stall:   thread {} entry {:x} priority {} state {} | not waiting | stack{}", t.thread,
                          suitcase::sw::nro_offset(t.entry), t.priority, t.state, stack);
             }
+        }
+        for (const std::string& line : cf::game::DescribeProcesses()) {
+            Log.warn("stall:   {}", line);
         }
     }
 
